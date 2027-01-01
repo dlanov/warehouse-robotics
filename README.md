@@ -104,6 +104,7 @@ Robot geometry, drivetrain parameters, and component choices include estimates a
 
 | Document | Purpose |
 |---|---|
+| [Index of all documents](docs/README.md) | Which document to read for which question |
 | [Implementation status](docs/engineering/IMPLEMENTATION_STATUS.md) | Authoritative current implementation and evidence summary |
 | [Roadmap](ROADMAP.md) | The ten phases of the project, where it is now, and tasks sorted by what you know |
 | [Development roadmap](docs/engineering/DEVELOPMENT_ROADMAP.md) | Every step of the ten phases, and when it is done |
@@ -134,7 +135,7 @@ Robot geometry, drivetrain parameters, and component choices include estimates a
 
 Contributions are welcome: bug fixes, tests, measurements and hardware validation. You do not need a robot: most open work needs only Python and a laptop. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](ROADMAP.md), which says where help is most useful. AI-assisted pull requests are welcome but must disclose the assistance; point your tool at [AGENTS.md](AGENTS.md). Questions go to [Discussions](https://github.com/valtoryn/warehouse-robotics/discussions) and are covered in [SUPPORT.md](SUPPORT.md).
 
-**New here?** Take a [good first issue](https://github.com/valtoryn/warehouse-robotics/labels/good%20first%20issue). We normally review a pull request within 12 hours, and within 24 hours when we are busy ([details](CONTRIBUTING.md#review-times)).
+**New here?** Pick one of the [free starter issues](https://github.com/valtoryn/warehouse-robotics/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22+-label%3A%22in+progress%22) and follow the [five steps](CONTRIBUTING.md#your-first-contribution). We normally review a pull request within 12 hours, and within 24 hours when we are busy ([details](CONTRIBUTING.md#review-times)).
 
 <sub>In rare cases a first review can take up to 7 days.</sub>
 

@@ -4,6 +4,13 @@ Newest first. Each entry says what changed and links the pull request; results a
 [IMPLEMENTATION_STATUS.md](engineering/IMPLEMENTATION_STATUS.md), which is the source of truth for what is true now.
 Everything before 12 December 2026 is in the [archived log](archive/WORK_PROGRESS_2026_11_12.md).
 
+## 2027-01-01: audit of the whole repository, and a shorter way in for contributors
+
+- The repository was checked again in software: API, simulation, restart, web pages, C++ code, workflows and documents. The method, the results and what was not checked are in the [audit](engineering/QA_AUDIT_2027-01-01.md).
+- Found: 11 new issues, [#640](https://github.com/valtoryn/warehouse-robotics/issues/640) to [#650](https://github.com/valtoryn/warehouse-robotics/issues/650), in steps 1.2, 1.8 and 1.9 of the roadmap. The most important ones concern a restart with a state file ([#640](https://github.com/valtoryn/warehouse-robotics/issues/640), [#641](https://github.com/valtoryn/warehouse-robotics/issues/641)).
+- [CONTRIBUTING.md](../CONTRIBUTING.md#your-first-contribution) now starts with five steps, the pull request template is shorter, and the label `in progress` shows which issues are taken. The rules are the same.
+- New [index of all documents](README.md).
+
 ## 2027-01-01: contributor changes
 
 - evgeniia-dev renamed the forecast tab to "Forecasts" and made the operations panel show failed requests ([#631](https://github.com/valtoryn/warehouse-robotics/pull/631)). Checked in a browser with the simulator and with one request that was made to fail. The Node test of this change now runs with the Python tests.
