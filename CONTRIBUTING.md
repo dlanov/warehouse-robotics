@@ -2,36 +2,57 @@
 
 Thank you for considering a contribution to Valtoryn Warehouse Robotics. Contributions are welcome through issues and pull requests. The repository is an active engineering prototype; the [implementation status](docs/engineering/IMPLEMENTATION_STATUS.md) is the current reference for what exists and what remains unvalidated.
 
-## Ways to contribute
-
-Bug reports, fixes, tests, reports of wrong documentation, measurements and hardware validation are all welcome. [ROADMAP.md](ROADMAP.md) lists where help is most useful right now, what the maintainers are handling themselves, and what is on hold. The project is in phase 1, which corrects what exists before anything new is added, so for anything larger than a fix that has no issue yet, start a [discussion](https://github.com/valtoryn/warehouse-robotics/discussions) or an issue before you write code. Questions go to [SUPPORT.md](SUPPORT.md).
-
-## Report a problem
-
-You do not need a fix to help. A report is useful when someone else can repeat it:
-
-1. Try it on the latest `main`, and search the [issues](https://github.com/valtoryn/warehouse-robotics/issues?q=is%3Aissue), open and closed.
-2. Describe one problem per issue. Give the exact command or request, what happened and what you expected. Name the file if you know it.
-3. Say what would show that it is fixed, for example an answer with status 400 in place of 500.
-4. If you found it by reading the code and did not run it, say so. If an AI tool found it, repeat the steps yourself before you report it.
-
-[#402](https://github.com/valtoryn/warehouse-robotics/issues/402) is an example. Say in the issue if you want to fix it yourself. Report a suspected security problem privately, as described in [SECURITY.md](SECURITY.md).
-
 ## Your first contribution
 
-1. Fork the repository on GitHub and clone your fork.
-2. Create a branch from the latest `main`: `git switch -c fix/short-description`.
-3. Install the tools (see [Local validation](#local-validation)) and make one focused change with its tests. Describe the change in the code and in the pull request; see [Documentation](#documentation) for who writes what.
-4. Run `bash .github/scripts/python-checks.sh` and `python tools/check_docs.py`. They are what CI runs, so a clean local run means CI should pass.
-5. Push your branch and open a pull request against `main`. The template asks for the problem, what you ran, the evidence level and the risks.
-6. Wait for CI and a review; see [Review times](#review-times). For a first pull request a maintainer may need to approve the workflow run. A short, focused change is reviewed faster than a large one.
+You need Python 3.10 or newer and Git. You do not need a robot, ROS or a graphics card.
 
-Commit messages are scoped and descriptive. You keep the copyright in your work; see the next section for the license terms.
+**1. Pick an issue.** Take one from the [free starter issues](https://github.com/valtoryn/warehouse-robotics/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22+-label%3A%22in+progress%22) and write a comment such as "I take this". You do not have to wait for an answer.
+
+**2. Get the code.** Fork the repository on GitHub, then:
+
+```bash
+git clone https://github.com/YOUR-NAME/warehouse-robotics.git
+cd warehouse-robotics
+git switch -c fix/short-description
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-ci.txt
+pip install --no-deps -e ./src/valtoryn_facility -e ./src/valtoryn_drive \
+  -e ./src/valtoryn_lifecycle -e ./src/valtoryn_safety -e .
+```
+
+On Windows, use WSL. If a command fails, open a [setup problem](https://github.com/valtoryn/warehouse-robotics/issues/new/choose); a guide that does not work is our defect.
+
+**3. Change one thing,** and add a test that fails without your change.
+
+**4. Check it.** While you work, run the test file of the part you change and the lint:
+
+```bash
+python -m unittest tests.test_roadmap   # the name of your test file
+ruff check .
+```
+
+Before you open the pull request, run all checks once. This takes some minutes. CI runs the same script:
+
+```bash
+bash .github/scripts/python-checks.sh
+```
+
+**5. Open a pull request** against `main` and fill in the template. Two parts of it are needed before a merge, and only you can fill them in:
+
+- the section **AI assistance** (a tool and its model, or "no tool"), and
+- the box **"I reviewed every line, ran the checks above myself, and can explain and defend the change."**
+
+We normally answer within 12 hours; see [Review times](#review-times). For a first pull request a maintainer may need to approve the workflow run.
+
+**You do not have to** edit the changelog or other project documents (we do that after the merge), squash your commits, or get an assignment. By sending a pull request you agree to the [license terms](#license-for-contributions); you keep the copyright in your work.
+
+The rest of this page is for looking things up.
 
 ## Choose an issue
 
 - Take an open issue with the label [good first issue](https://github.com/valtoryn/warehouse-robotics/labels/good%20first%20issue) or [help wanted](https://github.com/valtoryn/warehouse-robotics/labels/help%20wanted). The [roadmap](ROADMAP.md#pick-something-to-work-on) sorts them by what you know.
-- Look at the comments and at the linked pull requests, so that you do not repeat work that someone has started.
+- The label [in progress](https://github.com/valtoryn/warehouse-robotics/labels/in%20progress) means that someone works on the issue or has an open pull request. Please take another one. These lists leave them out: [free starter issues](https://github.com/valtoryn/warehouse-robotics/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22+-label%3A%22in+progress%22), [all free issues](https://github.com/valtoryn/warehouse-robotics/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22+-label%3A%22in+progress%22).
+- Look at the comments and at the linked pull requests, because the label can be a little late.
 - Write a comment before you start. You do not have to wait for an answer or for an assignment.
 - If you cannot continue, say so; that is no problem. If nothing happens for 7 days after your comment and there is no pull request, someone else may take the issue.
 - An issue with the label `needs decision` is not ready for code. Your opinion in a comment helps.
@@ -44,69 +65,20 @@ We review every pull request, normally **within 12 hours**, and within 24 hours 
 
 These times are a goal of volunteers, not a guarantee. **[CALC]** By 28 December 2026, 41 pull requests from outside contributors had an answer from a maintainer: 40 within 12 hours, and one, the first, after 8 days. Counted from the opening of the pull request to the first review, comment or merge by a maintainer, with data from the GitHub API.
 
-## License for contributions
+## Report a problem
 
-The project-authored work is distributed under the GNU Affero General Public
-License, Version 3 only (AGPL-3.0-only). By submitting a pull request or other
-contribution for inclusion, you confirm that you have the right to submit the
-material and agree that the contribution may be distributed as part of this
-project under AGPL-3.0-only, unless a separate written agreement explicitly
-states otherwise. You retain copyright in your contribution; this project
-does not require a copyright assignment merely for contribution.
+You do not need a fix to help. A report is useful when someone else can repeat it:
 
-Do not submit third-party code, datasets, images, specifications, or other
-materials unless you have verified that their licenses and terms permit the
-proposed inclusion and distribution. Identify the source and license of
-third-party material in the relevant change and update
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) where appropriate. The
-project's AGPL license does not override or relicense third-party materials.
+1. Try it on the latest `main`, and search the [issues](https://github.com/valtoryn/warehouse-robotics/issues?q=is%3Aissue), open and closed.
+2. Describe one problem per issue. Give the exact command or request, what happened and what you expected. Name the file if you know it.
+3. Say what would show that it is fixed, for example an answer with status 400 in place of 500.
+4. If you found it by reading the code and did not run it, say so. If an AI tool found it, repeat the steps yourself before you report it.
 
-See [LICENSE](LICENSE), [COPYRIGHT.md](COPYRIGHT.md), and
-[RELICENSING.md](RELICENSING.md).
+[#402](https://github.com/valtoryn/warehouse-robotics/issues/402) is an example. Say in the issue if you want to fix it yourself. Report a suspected security problem privately, as described in [SECURITY.md](SECURITY.md).
 
-## Development baseline
+## Ways to contribute
 
-The maintained CI baseline is ROS 2 Jazzy on Ubuntu 24.04 with Gazebo Harmonic. The static/offline checks use Python 3.12 in CI. ROS/Gazebo integration work should be tested in the same supported environment where possible.
-
-Before making a change:
-
-1. Read the relevant architecture specification and the implementation-status document.
-2. Check open issues and recent commits so work does not duplicate or contradict an active change.
-3. Keep changes focused. Record a significant dependency or architecture change in an ADR before introducing it.
-4. Do not represent simulation, mock, or generated evidence as physical validation.
-
-## Current engineering focus
-
-The plan has ten phases, 0 to 9, in [ROADMAP.md](ROADMAP.md), and the project is in phase 1: make the existing software correct. An open issue with the label `help wanted` or `good first issue` can be taken now, also one of a later phase. A step without an issue, and planners, UI panels, simulated subsystems, ROS packages and dependencies that no step names, need a discussion first. The [development roadmap](docs/engineering/DEVELOPMENT_ROADMAP.md) says when each step is done.
-
-## Local validation
-
-For documentation, configuration, facility, and Python changes you need Python 3.10 or newer. Make a virtual environment first, because current Linux distributions refuse `pip install` outside of one:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
-```
-
-Install the workspace packages once, then run the applicable checks:
-
-```bash
-pip install -r requirements-ci.txt
-pip install --no-deps -e ./src/valtoryn_facility -e ./src/valtoryn_drive \
-  -e ./src/valtoryn_lifecycle -e ./src/valtoryn_safety -e .
-```
-
-The editable install puts `valtoryn_tooling` (the `tools/` directory) and the library packages on the import path. The tools and tests then import by package name, without `sys.path` edits.
-
-```bash
-bash .github/scripts/python-checks.sh
-```
-
-That script is what the CI gate runs: `ruff`, the documentation, configuration, threshold, interface and facility checks, the fleet and API smoke tests, the generators and the unit-test suite. It runs every check and lists all failures at the end. A full run took about 7 minutes on a Linux machine with 4 cores. While you work, run only what you need: one test file with `python -m unittest tests.test_roadmap`, all unit tests with `python -m unittest discover -s tests -p "test_*.py"`, or the lint with `ruff check .`.
-
-The script needs Bash. On Windows, use WSL; some tests do not pass on Windows itself yet ([#306](https://github.com/valtoryn/warehouse-robotics/issues/306)).
-
-For ROS 2 and simulation changes, also build the workspace with `colcon build` in a sourced ROS 2 Jazzy environment and run the relevant integration tool, such as `tools/run_spike.py`, `tools/run_scenarios.py`, or `tools/run_multi_robot_check.py`. State exactly which commands ran and where. Do not say a check passed if it was not executed.
+Bug reports, fixes, tests, reports of wrong documentation, measurements and hardware validation are all welcome. [ROADMAP.md](ROADMAP.md) lists where help is most useful right now, what the maintainers are handling themselves, and what is on hold. The project is in phase 1, which corrects what exists before anything new is added, so for anything larger than a fix that has no issue yet, start a [discussion](https://github.com/valtoryn/warehouse-robotics/discussions) or an issue before you write code. Questions go to [SUPPORT.md](SUPPORT.md).
 
 ## Pull request expectations
 
@@ -120,30 +92,7 @@ A pull request should:
 - Say in the description what a user will notice: a new option, a different answer, an input that is now refused. The maintainers use this for the project documents.
 - Be current with `main` when you merge. Two pull requests that each pass CI can fail together (on 12 December 2026 a new test file broke a packaging guard added by another pull request). Update your branch from `main` and rerun the local checks before merging.
 
-Use descriptive titles and conventional, scoped commits (for example, `fix(drive): reject non-finite wheel commands`). Keep the PR focused; avoid unrelated formatting or generated artifacts.
-
-## Evidence and safety rules
-
-| Label | Meaning |
-|---|---|
-| `[FACT]` | Supported by a source that was actually opened and read |
-| `[CALC]` | Derived calculation with formula and input provenance |
-| `[EST]` | Engineering estimate or assumption with its basis |
-| `[REC]` | Recommendation or proposal, not an established fact |
-| `[UNRESOLVED]` | Not established; state what would resolve it |
-
-Distinguish **implemented**, **build-tested**, **simulated**, and **physically validated**. E0–E4 engineering evidence and L0–L4 safety evidence are separate. A passing simulation test is never physical validation or safety certification.
-
-Do not claim that a component is safe around people, that a safety function is implemented, or that a physical robot was tested unless traceable evidence supports that exact statement. The docking and material-handling stubs are intentionally fail-closed. Do not make them return success merely to obtain a green simulation.
-
-## Repository integrity
-
-- Never fabricate authorship, commits, timestamps, test results, benchmarks, sources, or hardware measurements.
-- Do not add bots or AI tools as contributors, commit co-authors, or repository members.
-- Do not manipulate Git author or committer metadata.
-- Never rewrite published history or force-push shared branches.
-- Never commit credentials, tokens, private data, temporary files, or unrelated artifacts.
-- Follow the [Code of Conduct](CODE_OF_CONDUCT.md) and the [Security Policy](SECURITY.md).
+Use descriptive titles and conventional, scoped commits (for example, `fix(drive): reject non-finite wheel commands`). Keep the PR focused; avoid unrelated formatting or generated artifacts. A short, focused change is reviewed faster than a large one.
 
 ## Using AI tools
 
@@ -181,3 +130,90 @@ If a document is wrong or unclear, open a [documentation issue](https://github.c
 Technical sources belong under `docs/` in the appropriate research, architecture, engineering, or references directory. Cite only sources actually inspected. Record title, organization, URL, revision/publication date when available, access date, and the claim the source supports. For paywalled standards, state that the full text was not inspected unless it was.
 
 Run `python tools/check_docs.py` after changing a document. It checks internal links, anchors, source IDs, and document structure.
+
+## Local validation
+
+For documentation, configuration, facility, and Python changes you need Python 3.10 or newer. Make a virtual environment first, because current Linux distributions refuse `pip install` outside of one:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
+```
+
+Install the workspace packages once, then run the applicable checks:
+
+```bash
+pip install -r requirements-ci.txt
+pip install --no-deps -e ./src/valtoryn_facility -e ./src/valtoryn_drive \
+  -e ./src/valtoryn_lifecycle -e ./src/valtoryn_safety -e .
+```
+
+The editable install puts `valtoryn_tooling` (the `tools/` directory) and the library packages on the import path. The tools and tests then import by package name, without `sys.path` edits.
+
+```bash
+bash .github/scripts/python-checks.sh
+```
+
+That script is what the CI gate runs: `ruff`, the documentation, configuration, threshold, interface and facility checks, the fleet and API smoke tests, the generators and the unit-test suite. It runs every check and lists all failures at the end. A full run took about 7 minutes on a Linux machine with 4 cores. While you work, run only what you need: one test file with `python -m unittest tests.test_roadmap`, all unit tests with `python -m unittest discover -s tests -p "test_*.py"`, or the lint with `ruff check .`.
+
+The script needs Bash. On Windows, use WSL; some tests do not pass on Windows itself yet ([#306](https://github.com/valtoryn/warehouse-robotics/issues/306)).
+
+For ROS 2 and simulation changes, also build the workspace with `colcon build` in a sourced ROS 2 Jazzy environment and run the relevant integration tool, such as `tools/run_spike.py`, `tools/run_scenarios.py`, or `tools/run_multi_robot_check.py`. State exactly which commands ran and where. Do not say a check passed if it was not executed.
+
+## Development baseline
+
+The maintained CI baseline is ROS 2 Jazzy on Ubuntu 24.04 with Gazebo Harmonic. The static/offline checks use Python 3.12 in CI. ROS/Gazebo integration work should be tested in the same supported environment where possible.
+
+Before making a change:
+
+1. Read the relevant architecture specification and the implementation-status document.
+2. Check open issues and recent commits so work does not duplicate or contradict an active change.
+3. Keep changes focused. Record a significant dependency or architecture change in an ADR before introducing it.
+4. Do not represent simulation, mock, or generated evidence as physical validation.
+
+## Current engineering focus
+
+The plan has ten phases, 0 to 9, in [ROADMAP.md](ROADMAP.md), and the project is in phase 1: make the existing software correct. An open issue with the label `help wanted` or `good first issue` can be taken now, also one of a later phase. A step without an issue, and planners, UI panels, simulated subsystems, ROS packages and dependencies that no step names, need a discussion first. The [development roadmap](docs/engineering/DEVELOPMENT_ROADMAP.md) says when each step is done.
+
+## Evidence and safety rules
+
+| Label | Meaning |
+|---|---|
+| `[FACT]` | Supported by a source that was actually opened and read |
+| `[CALC]` | Derived calculation with formula and input provenance |
+| `[EST]` | Engineering estimate or assumption with its basis |
+| `[REC]` | Recommendation or proposal, not an established fact |
+| `[UNRESOLVED]` | Not established; state what would resolve it |
+
+Distinguish **implemented**, **build-tested**, **simulated**, and **physically validated**. E0–E4 engineering evidence and L0–L4 safety evidence are separate. A passing simulation test is never physical validation or safety certification.
+
+Do not claim that a component is safe around people, that a safety function is implemented, or that a physical robot was tested unless traceable evidence supports that exact statement. The docking and material-handling stubs are intentionally fail-closed. Do not make them return success merely to obtain a green simulation.
+
+## Repository integrity
+
+- Never fabricate authorship, commits, timestamps, test results, benchmarks, sources, or hardware measurements.
+- Do not add bots or AI tools as contributors, commit co-authors, or repository members.
+- Do not manipulate Git author or committer metadata.
+- Never rewrite published history or force-push shared branches.
+- Never commit credentials, tokens, private data, temporary files, or unrelated artifacts.
+- Follow the [Code of Conduct](CODE_OF_CONDUCT.md) and the [Security Policy](SECURITY.md).
+
+## License for contributions
+
+The project-authored work is distributed under the GNU Affero General Public
+License, Version 3 only (AGPL-3.0-only). By submitting a pull request or other
+contribution for inclusion, you confirm that you have the right to submit the
+material and agree that the contribution may be distributed as part of this
+project under AGPL-3.0-only, unless a separate written agreement explicitly
+states otherwise. You retain copyright in your contribution; this project
+does not require a copyright assignment merely for contribution.
+
+Do not submit third-party code, datasets, images, specifications, or other
+materials unless you have verified that their licenses and terms permit the
+proposed inclusion and distribution. Identify the source and license of
+third-party material in the relevant change and update
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) where appropriate. The
+project's AGPL license does not override or relicense third-party materials.
+
+See [LICENSE](LICENSE), [COPYRIGHT.md](COPYRIGHT.md), and
+[RELICENSING.md](RELICENSING.md).

@@ -43,7 +43,7 @@ The ROS 2 and Gazebo checks need ROS 2 Jazzy and Gazebo Harmonic on Ubuntu 24.04
 
 Several people and agents may be working at once.
 
-1. Start from the latest `main`, and read the open pull requests and issues first so you do not duplicate or contradict work in progress.
+1. Start from the latest `main`, and read the open pull requests and issues first so you do not duplicate or contradict work in progress. Do not start on an issue with the label `in progress`; someone else works on it.
 2. Keep one change focused: one problem, with its tests, docstrings and help texts. No drive-by reformatting, renames or unrelated fixes.
 3. Touch only the files your change needs. Large files (`dashboard/app.js`, `tools/fleet_ros_bridge.py`) are shared hot spots: keep edits there small and local.
 4. Update your branch from `main` before you finish (`git merge origin/main`, or rebase only a branch you have not published) and rerun the checks.

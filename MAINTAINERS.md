@@ -32,6 +32,7 @@ author of every individual file.
 3. Test it merged with the current `main`, and check that a new test fails without the change.
 4. Say exactly what is missing, and use "Request changes" when something must change before the merge.
 5. Check that the author disclosed AI use and confirmed the review of the change.
+6. Give an issue the label `in progress` when someone takes it or opens a pull request for it. Remove the label when nothing happened for 7 days and there is no pull request.
 
 ### After merging a pull request
 
