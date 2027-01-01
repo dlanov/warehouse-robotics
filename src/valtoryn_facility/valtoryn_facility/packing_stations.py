@@ -222,7 +222,7 @@ class PackingStationManager:
         available: bool,
         sim_time: float,
     ) -> dict[str, Any]:
-        """Toggle a packing station online/offline and reroute queued jobs if offline."""
+        """Toggle a packing station online/offline and reroute waiting jobs."""
         with self._lock:
             st = self.stations.get(station_id)
             if st is None:
@@ -244,6 +244,24 @@ class PackingStationManager:
                         {"job_id": job.job_id, "from": st.station_id, "to": alt.station_id}
                     )
                 st.queue = remaining
+            elif st.available:
+                moved: list[tuple[str, PackingJob]] = []
+                for other in self.stations.values():
+                    if other.station_id == st.station_id or other.available or not other.queue:
+                        continue
+                    for job in other.queue:
+                        moved.append((other.station_id, job))
+                    other.queue = []
+                if moved:
+                    moved.sort(key=lambda item: (-item[1].priority, item[1].queued_at, item[1].job_id))
+                    for origin_id, job in moved:
+                        job.rerouted_from = origin_id
+                        job.station_id = st.station_id
+                        st.queue.append(job)
+                        rerouted.append(
+                            {"job_id": job.job_id, "from": origin_id, "to": st.station_id}
+                        )
+                    st.queue.sort(key=lambda j: (-j.priority, j.queued_at, j.job_id))
             return {
                 "station": st.to_dict(sim_time),
                 "rerouted_jobs": rerouted,
