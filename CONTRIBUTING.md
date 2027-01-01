@@ -13,7 +13,9 @@ You need Python 3.10 or newer and Git. You do not need a robot, ROS or a graphic
 ```bash
 git clone https://github.com/YOUR-NAME/warehouse-robotics.git
 cd warehouse-robotics
-git switch -c fix/short-description
+git remote add upstream https://github.com/valtoryn/warehouse-robotics.git
+git fetch upstream
+git switch -c fix/short-description --no-track upstream/main
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-ci.txt
 pip install --no-deps -e ./src/valtoryn_facility -e ./src/valtoryn_drive \
@@ -22,7 +24,7 @@ pip install --no-deps -e ./src/valtoryn_facility -e ./src/valtoryn_drive \
 
 On Windows, use WSL. If a command fails, open a [setup problem](https://github.com/valtoryn/warehouse-robotics/issues/new/choose); a guide that does not work is our defect.
 
-**3. Change one thing,** and add a test that fails without your change.
+**3. Change one thing,** and add a test that fails without your change. For the 3D view in `frontend/` you also need Node.js: run `npm ci && npm run build` there, and commit the rebuilt `digital_twin/` folder too.
 
 **4. Check it.** While you work, run the test file of the part you change and the lint:
 
@@ -37,7 +39,15 @@ Before you open the pull request, run all checks once. This takes some minutes. 
 bash .github/scripts/python-checks.sh
 ```
 
-**5. Open a pull request** against `main` and fill in the template. Two parts of it are needed before a merge, and only you can fill them in:
+**5. Send it.** Commit your files and push the branch to your fork:
+
+```bash
+git add path/to/your/files
+git commit -m "fix(fleet): say what changed"
+git push -u origin fix/short-description
+```
+
+GitHub then offers to open a pull request. Choose `main` of this repository and fill in the template. Two parts of it are needed before a merge, and only you can fill them in:
 
 - the section **AI assistance** (a tool and its model, or "no tool"), and
 - the box **"I reviewed every line, ran the checks above myself, and can explain and defend the change."**
