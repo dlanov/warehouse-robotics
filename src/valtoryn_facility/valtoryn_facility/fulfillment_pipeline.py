@@ -331,6 +331,7 @@ class FulfillmentPipeline:
         with self._lock:
             self._dispatch_queue = [e for e in self._dispatch_queue if e["coid"] != coid]
             order = self.twin.oms.orders.get(coid)
+            already_cancelled = order is not None and order.status == "CANCELLED"
             if order is not None and order.status != "FULFILLED":
                 for it in order.items:
                     if not it.task_id and it.status == "PENDING":
@@ -346,13 +347,15 @@ class FulfillmentPipeline:
                 order_id=coid,
                 payload={"count": len(released), "reason": reason},
             )
-        self.events.emit(
-            "OrderCancelled",
-            timestamp=now,
-            event_id=f"{coid}:cancelled",
-            order_id=coid,
-            payload={"reason": reason},
-        )
+        # Only emit OrderCancelled when this call actually cancelled the order.
+        if not already_cancelled and res.get("status") == "CANCELLED":
+            self.events.emit(
+                "OrderCancelled",
+                timestamp=now,
+                event_id=f"{coid}:cancelled",
+                order_id=coid,
+                payload={"reason": reason},
+            )
         return res
 
     def retry_order(self, coid: str) -> dict[str, Any]:

@@ -308,6 +308,100 @@ class FulfillmentScenariosAndApiTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_cancel_delivered_order_emits_no_cancelled_event(self) -> None:
+        service, sim, twin = build_fulfillment_stack(robot_count=1)
+        server = make_server(service, host="127.0.0.1", port=0, log=None)
+        host, port = server.server_address[:2]
+        base = f"http://{host}:{port}/api/v1"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            def post(path: str, payload: dict):
+                req = urllib.request.Request(
+                    f"{base}{path}",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status, json.loads(r.read().decode("utf-8"))
+
+            def get(path: str):
+                with urllib.request.urlopen(f"{base}{path}", timeout=10) as r:
+                    return r.status, json.loads(r.read().decode("utf-8"))
+
+            code, created = post(
+                "/v2/fulfillment/orders",
+                {"customer_name": "Delivered-Test", "priority": "NORMAL", "dropoff_node": "drop_1", "items": [{"sku": "SKU-101", "quantity": 1}]},
+            )
+            self.assertEqual(code, 201)
+            coid = created["order"]["customer_order_id"]
+            for _ in range(400):
+                sim.step_once()
+                if twin.oms.orders[coid].status == "FULFILLED":
+                    break
+            self.assertEqual(twin.oms.orders[coid].status, "FULFILLED")
+
+            code, cancelled = post(f"/v2/fulfillment/orders/{coid}/cancel", {"reason": "too late"})
+            self.assertEqual(code, 200)
+            self.assertEqual(cancelled["order"]["status"], "FULFILLED")
+
+            code, evts = get(f"/v2/fulfillment/events?order_id={coid}&limit=50")
+            self.assertEqual(code, 200)
+            types = [e["event_type"] for e in evts["events"]]
+            self.assertIn("OrderFulfilled", types)
+            self.assertNotIn("OrderCancelled", types)
+            self.assertEqual(evts["stats"]["by_type"].get("OrderCancelled", 0), 0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_cancel_open_order_twice_emits_one_cancelled_event(self) -> None:
+        service, _sim, _twin = build_fulfillment_stack(robot_count=1)
+        service.coordinator.pause_robot("amr_01")
+        server = make_server(service, host="127.0.0.1", port=0, log=None)
+        host, port = server.server_address[:2]
+        base = f"http://{host}:{port}/api/v1"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            def post(path: str, payload: dict):
+                req = urllib.request.Request(
+                    f"{base}{path}",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status, json.loads(r.read().decode("utf-8"))
+
+            def get(path: str):
+                with urllib.request.urlopen(f"{base}{path}", timeout=10) as r:
+                    return r.status, json.loads(r.read().decode("utf-8"))
+
+            code, created = post(
+                "/v2/fulfillment/orders",
+                {"customer_name": "Double-Cancel", "priority": "NORMAL", "dropoff_node": "drop_1", "items": [{"sku": "SKU-101", "quantity": 1}]},
+            )
+            self.assertEqual(code, 201)
+            coid = created["order"]["customer_order_id"]
+
+            for _ in range(2):
+                code, cancelled = post(f"/v2/fulfillment/orders/{coid}/cancel", {"reason": "changed mind"})
+                self.assertEqual(code, 200)
+                self.assertEqual(cancelled["order"]["status"], "CANCELLED")
+
+            code, evts = get(f"/v2/fulfillment/events?type=OrderCancelled&order_id={coid}")
+            self.assertEqual(code, 200)
+            self.assertEqual(len(evts["events"]), 1)
+            self.assertEqual(evts["stats"]["by_type"].get("OrderCancelled", 0), 1)
+            self.assertEqual(evts["stats"]["duplicates_ignored"], 0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
 
 if __name__ == "__main__":
     unittest.main()
