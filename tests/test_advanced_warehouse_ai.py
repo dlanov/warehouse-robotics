@@ -138,6 +138,28 @@ class TestTwinFeatures(unittest.TestCase):
         self.assertIn("amr_01", service.coordinator.paused)
         self.assertNotIn("amr_02", service.coordinator.paused)
 
+    def test_snapshot_restore_does_not_freeze_robot_waiting_for_obstacle(self) -> None:
+        _, service, sim, twin = _build_stack(1)
+        twin.create_v2_task(pickup_node="pick_1", dropoff_node="drop_1", robot_id="amr_01")
+        blocked_edge = service.coordinator.route_edges["amr_01"][-1]
+        twin.add_obstacle({"label": "Drop lane blocked", "edge_ids": [blocked_edge]})
+        for _ in range(400):
+            sim.step_once()
+            if "amr_01" in sim._obstacle_paused:
+                break
+        self.assertIn("amr_01", sim._obstacle_paused)
+
+        meta = twin.save_snapshot("Obstacle Wait")
+        twin.restore_snapshot(meta["snapshot_id"])
+
+        for obs in twin.obstacles.list():
+            twin.remove_obstacle(obs["obstacle_id"])
+        for _ in range(600):
+            sim.step_once()
+            if service.coordinator.orders[0].state.value == "COMPLETED":
+                break
+        self.assertEqual(service.coordinator.orders[0].state.value, "COMPLETED")
+
     def test_coordination_and_dynamic_reassignment(self) -> None:
         _, service, sim, twin = _build_stack(4)
         twin.generate_tasks(4)

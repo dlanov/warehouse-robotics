@@ -40,6 +40,10 @@ class OperationsMixin(_Host):
     def save_snapshot(self, name: str = "") -> dict[str, Any]:
         with self._lock:
             coord: FleetCoordinator = self.service.coordinator
+            # A robot that waits for an obstacle was not stopped by a person. After the
+            # restore it starts its task again, and the simulator holds it there if needed.
+            sim = self.service._sim_controller
+            waiting = sim._obstacle_paused if sim is not None else set()
             payload = {
                 "sim_time": self.now(),
                 "algorithm": self.algorithm,
@@ -48,7 +52,7 @@ class OperationsMixin(_Host):
                 "global_estop": self.global_estop,
                 "estop_reason": self.estop_reason,
                 "robot_estops": sorted(self.robot_estops),
-                "paused_robots": sorted(coord.paused),
+                "paused_robots": sorted(coord.paused - waiting),
                 "maintenance_robots": sorted(
                     rid for rid in coord.robots if self.maintenance.is_in_maintenance(rid)
                 ),
