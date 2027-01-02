@@ -173,9 +173,8 @@ def prepare_time_series(
     Samples falling in the same bucket are collapsed using ``aggregate``:
     ``"sum"`` adds them, ``"average"`` averages them, ``"max"`` keeps the
     largest. When ``aggregate`` is ``None``, the per-metric default from
-    ``AGGREGATE_BY_METRIC`` is used (sum for forecast metrics, average for
-    anomaly metrics, max for ``task_queue_size``); unknown metrics default to
-    ``"sum"``.
+    ``AGGREGATE_BY_METRIC`` is used; metrics not declared there raise
+    ``ValueError`` so a new metric cannot be added without choosing a method.
     """
     if not math.isfinite(bucket_seconds) or bucket_seconds <= 0.0:
         raise ValueError("bucket_seconds must be positive and finite")
@@ -184,7 +183,12 @@ def prepare_time_series(
     if fill_missing not in ("none", "zero", "carry_forward"):
         raise ValueError(f"unsupported fill_missing mode: {fill_missing!r}")
     if aggregate is None:
-        aggregate = AGGREGATE_BY_METRIC.get(metric, "sum")
+        if metric not in AGGREGATE_BY_METRIC:
+            raise ValueError(
+                f"no aggregation method declared for metric {metric!r}; "
+                f"add it to AGGREGATE_BY_METRIC"
+            )
+        aggregate = AGGREGATE_BY_METRIC[metric]
     if aggregate not in ("sum", "average", "max"):
         raise ValueError(f"unsupported aggregate method: {aggregate!r}")
 
