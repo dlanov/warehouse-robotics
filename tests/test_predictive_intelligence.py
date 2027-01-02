@@ -169,11 +169,55 @@ class PredictiveAggregationTests(unittest.TestCase):
         )
         self.assertEqual([p.value for p in summed.points], [30.0])
 
+    def test_incident_frequency_sums_unit_samples_per_bucket(self) -> None:
+        # incident_frequency emits 1.0 per incident. Multiple incidents in one
+        # bucket must sum, not average, so an incident burst is detected.
+        raw = [(0.0, 1.0), (30.0, 1.0), (50.0, 1.0), (150.0, 1.0)]
+        series = prepare_time_series(
+            raw,
+            warehouse_id="wh1",
+            metric="incident_frequency",
+            bucket_seconds=100.0,
+            as_of=1000.0,
+        )
+        self.assertEqual([p.value for p in series.points], [3.0, 1.0])
+
+    def test_robot_workload_and_zone_activity_average_per_bucket(self) -> None:
+        # robot_workload and zone_activity are busy-robot snapshots, not event
+        # counts: averaging keeps the value independent of recorder frame
+        # density. Three frames of 2 busy robots in one bucket average to 2,
+        # not 6.
+        raw = [(0.0, 2.0), (30.0, 2.0), (50.0, 2.0), (150.0, 1.0)]
+        series = prepare_time_series(
+            raw,
+            warehouse_id="wh1",
+            metric="robot_workload",
+            bucket_seconds=100.0,
+            as_of=1000.0,
+        )
+        self.assertEqual([p.value for p in series.points], [2.0, 1.0])
+
+        series2 = prepare_time_series(
+            raw,
+            warehouse_id="wh1",
+            metric="zone_activity",
+            bucket_seconds=100.0,
+            as_of=1000.0,
+        )
+        self.assertEqual([p.value for p in series2.points], [2.0, 1.0])
+
     def test_constant_percentage_series_raises_no_anomaly(self) -> None:
-        # Issue #627: constant 50 % with ten samples per step summed to 500 % and
-        # triggered "observed vs baseline median 50" HIGH anomalies. Averaging
-        # keeps every step at 50 %, so the anomaly check stays silent.
-        raw = [(step * 100.0 + sample * 10.0, 50.0) for step in range(12) for sample in range(10)]
+        # Issue #627: constant 50 % summed to 500 % and triggered
+        # "observed vs baseline median 50" HIGH anomalies. Averaging keeps
+        # every step at 50 %, so the anomaly check stays silent. Unequal
+        # sample counts per step (1, 3, 10 rotating) verify aggregation does
+        # not scale with sampling density.
+        raw: list[tuple[float, float]] = []
+        for step in range(12):
+            n_samples = [1, 3, 10][step % 3]
+            base_ts = step * 100.0
+            for sample in range(n_samples):
+                raw.append((base_ts + sample * 10.0, 50.0))
         series = prepare_time_series(
             raw,
             warehouse_id="wh1",

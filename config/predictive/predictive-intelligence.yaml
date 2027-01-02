@@ -68,6 +68,8 @@ anomalies:
     task_queue_size: { direction: "high", min_delta: 2.0 }
     order_fulfillment_time_s: { direction: "high", min_delta: 15.0 }
     zone_utilization_pct: { direction: "high", min_delta: 15.0 }
+    robot_workload: { direction: "high", min_delta: 2.0 }
+    zone_activity: { direction: "high", min_delta: 2.0 }
     incident_frequency: { direction: "high", min_delta: 1.0 }
 
 storage:
