@@ -225,7 +225,7 @@ All endpoints are served under `/api/v1/v2`:
 | `POST` | `/api/v1/v2/benchmark/run` | Run one simulated configuration (`operator` scope); [limits](../engineering/DIGITAL_TWIN_ANALYTICS.md#http-routes) |
 | `POST` | `/api/v1/v2/benchmark/compare` | Compare configurations on the same workload (`operator` scope) |
 | `GET` | `/api/v1/v2/replay/frames` | Historical replay frames for timeline scrubbing. `limit` is 1 to 360 (default 180); other values get 400 |
-| `GET/POST/DELETE` | `/api/v1/v2/snapshots` (`/{id}`, `/{id}/restore`) | Save, list, restore, and delete full simulation snapshots |
+| `GET/POST/DELETE` | `/api/v1/v2/snapshots` (`/{id}`, `/{id}/restore`) | Save, list, restore, and delete simulation snapshots. Stops, pauses and maintenance are restored; the answer lists in `not_restored` what is not |
 | `GET/POST` | `/api/v1/v2/coordination` (`/reassign`) | Intersection tokens, predicted conflicts, simulated message log & reassignment |
 | `GET/POST` | `/api/v1/v2/maintenance` (`/fault`, `/schedule`, `/{id}/start`, `/{id}/complete`) | Simulated health monitoring, fault injection & service workflow. 400 for a missing `robot_id`, 404 for an unknown robot, 409 for `complete` without a started maintenance or a second `start` |
 | `GET/POST` | `/api/v1/v2/optimization` (`/apply-priority`) | Efficiency breakdown, shelf placement, batching & priority optimizer |
