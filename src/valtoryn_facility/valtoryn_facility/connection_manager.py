@@ -133,6 +133,9 @@ class ConnectionManager:
         self.config = config or ConnectionConfig()
         self._clock: Callable[[], float] = clock or time.monotonic
         self._lock = threading.RLock()
+        # Per thread, so attempt_recovery can tell whether connect_fn already
+        # recorded its failure without being misled by other threads.
+        self._thread = threading.local()
         self._state = ConnectionState.DISCONNECTED
         self._last_heartbeat: float | None = None
         self._last_error: str = ""
@@ -184,6 +187,7 @@ class ConnectionManager:
                 )
             self._now(now)
             self._transition(ConnectionState.CONNECTING)
+            self._thread.failure_recorded = False
 
     def mark_connected(self, *, now: float | None = None) -> None:
         ts = self._now(now)
@@ -194,6 +198,7 @@ class ConnectionManager:
             self._retry_count = 0
             self._next_retry_at = None
             self._last_error = ""
+            self._thread.failure_recorded = False
             if was_recovering:
                 self._total_recoveries += 1
 
@@ -259,10 +264,11 @@ class ConnectionManager:
         with self._lock:
             self._total_failures += 1
             self._retry_count += 1
+            self._thread.failure_recorded = True
             self._record_error(error, ts)
             if self._state == ConnectionState.SHUTDOWN:
                 return self._state
-            if self._retry_count > self.config.max_retries:
+            if self._retry_count >= self.config.max_retries:
                 self._next_retry_at = None
                 self._transition(ConnectionState.FAULTED)
                 return self._state
@@ -302,7 +308,9 @@ class ConnectionManager:
         """Perform a single bounded recovery attempt if eligible.
 
         Never loops infinitely: callers schedule future attempts using
-        ``next_retry_at`` until ``FAULTED`` is latched.
+        ``next_retry_at`` until ``FAULTED`` is latched. A ``connect_fn`` that
+        calls ``record_failure`` on this thread and then raises is not counted
+        a second time.
         """
         ts = self._now(now)
         with self._lock:
@@ -312,10 +320,12 @@ class ConnectionManager:
                 self._transition(ConnectionState.CONNECTING)
             elif self._state in (ConnectionState.CONNECTED, ConnectionState.DEGRADED):
                 self._transition(ConnectionState.RECOVERING)
+        self._thread.failure_recorded = False
         try:
             connect_fn()
         except Exception as exc:  # noqa: BLE001 - capture driver error cleanly
-            self.record_failure(f"{type(exc).__name__}: {exc}", now=ts)
+            if not self._thread.failure_recorded:
+                self.record_failure(f"{type(exc).__name__}: {exc}", now=ts)
             return False
         self.mark_connected(now=ts)
         return True

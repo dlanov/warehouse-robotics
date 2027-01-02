@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from valtoryn_drive.daemon import DriveDaemon, JointSpec
+from valtoryn_facility.connection_manager import ConnectionConfig, ConnectionState
 from valtoryn_facility.deployment_config import evaluate_deployment
 from valtoryn_facility.exporters import vehicle_state
 from valtoryn_facility.facility_model import load_facility
@@ -80,6 +81,43 @@ class HardwareDriverTests(unittest.TestCase):
         finally:
             driver.disconnect()
             daemon.stop()
+
+    def test_recovery_through_driver_connect_counts_each_attempt_once(self) -> None:
+        for limit, history in ((1, 32), (3, 32), (3, 2)):
+            with self.subTest(max_retries=limit, max_error_history=history):
+                cfg = ConnectionConfig(
+                    max_retries=limit, initial_backoff_s=0.0, max_error_history=history
+                )
+                driver = DriveDaemonTcpDriver(connection_config=cfg)
+                conn = driver.connection
+                with mock.patch("socket.create_connection", side_effect=OSError("refused")) as sock:
+                    for attempt in range(1, limit + 1):
+                        self.assertFalse(conn.attempt_recovery(driver.connect))
+                        self.assertEqual(sock.call_count, attempt)
+                        self.assertEqual(conn.retry_count, attempt)
+                        self.assertEqual(conn.state == ConnectionState.FAULTED, attempt == limit)
+                    self.assertFalse(conn.attempt_recovery(driver.connect))
+                    self.assertEqual(sock.call_count, limit)
+
+                snap = conn.health_snapshot()
+                self.assertEqual(snap["total_failures"], limit)
+                self.assertEqual(
+                    [(rec["attempt"], rec["error"]) for rec in snap["recent_errors"]],
+                    [(n, "connect_failed: refused") for n in range(1, limit + 1)][-history:],
+                )
+
+    def test_standalone_driver_connect_records_its_own_failures(self) -> None:
+        driver = DriveDaemonTcpDriver(connection_config=ConnectionConfig(max_retries=3))
+        with mock.patch("socket.create_connection", side_effect=OSError("refused")) as sock:
+            for attempt in range(1, 4):
+                with self.assertRaisesRegex(OSError, "refused"):
+                    driver.connect()
+                self.assertEqual(driver.connection.retry_count, attempt)
+                self.assertEqual(driver.connection.health_snapshot()["total_failures"], attempt)
+            self.assertEqual(driver.connection.state, ConnectionState.FAULTED)
+            with self.assertRaisesRegex(RuntimeError, "FAULTED"):
+                driver.connect()
+            self.assertEqual(sock.call_count, 3)
 
     def test_simulated_driver_backend_contract(self) -> None:
         backend = SimulatedDriverBackend(("wheel_left_joint", "wheel_right_joint"), battery_soc=0.75)
