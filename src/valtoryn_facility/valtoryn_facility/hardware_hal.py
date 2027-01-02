@@ -209,7 +209,6 @@ class CommandResult:
 @dataclass(frozen=True)
 class SafetyWatchdogContract:
     """Explicit contract separating application control from safety hardware."""
-
     watchdog_timeout_s: float = 0.5
     independent_safety_domain_verified: bool = False
     hardwired_estop_verified: bool = False
@@ -217,12 +216,8 @@ class SafetyWatchdogContract:
     certified_safety_function: bool = False
 
     def is_safe_for_unsupervised_motion(self) -> bool:
-        return (
-            self.independent_safety_domain_verified
-            and self.hardwired_estop_verified
-            and self.sto_verified
-            and self.certified_safety_function
-        )
+        return (self.independent_safety_domain_verified and self.hardwired_estop_verified
+                and self.sto_verified and self.certified_safety_function)
 
 
 @dataclass(frozen=True)
@@ -492,32 +487,14 @@ class RobotHardwareAdapter:
 
     def verify_safety_boundary(self, now: float) -> dict[str, Any]:
         """Audit separation between application control and safety-critical state."""
-        contract = SafetyWatchdogContract(
-            watchdog_timeout_s=min(self.config.limits.comm_timeout_s, 0.5),
-            independent_safety_domain_verified=False,
-            hardwired_estop_verified=False,
-            sto_verified=False,
-            certified_safety_function=False,
-        )
-        estop_ok, _ = self.validator.validate(
-            RobotCommand("boundary-estop", self.config.robot_id, "ESTOP", now),
-            estop_active=self.estop_active,
-            comm_healthy=False,
-            battery_soc=None,
-            unhealthy_sensors=["lidar"],
-        )
-        shutdown_ok, _ = self.validator.validate(
-            RobotCommand("boundary-shutdown", self.config.robot_id, "SHUTDOWN", now),
-            estop_active=self.estop_active,
-            comm_healthy=False,
-            battery_soc=None,
-            unhealthy_sensors=["lidar"],
-        )
+        contract = SafetyWatchdogContract(watchdog_timeout_s=min(self.config.limits.comm_timeout_s, 0.5))
+        e_cmd = RobotCommand("boundary-estop", self.config.robot_id, "ESTOP", now)
+        s_cmd = RobotCommand("boundary-shutdown", self.config.robot_id, "SHUTDOWN", now)
+        estop_ok, _ = self.validator.validate(e_cmd, estop_active=self.estop_active, comm_healthy=False, battery_soc=None, unhealthy_sensors=("lidar",))
+        shutdown_ok, _ = self.validator.validate(s_cmd, estop_active=self.estop_active, comm_healthy=False, battery_soc=None, unhealthy_sensors=("lidar",))
         return {
-            "robot_id": self.config.robot_id,
-            "simulated": self._simulated,
-            "estop_never_blocked": estop_ok,
-            "shutdown_never_blocked": shutdown_ok,
+            "robot_id": self.config.robot_id, "simulated": self._simulated,
+            "estop_never_blocked": estop_ok, "shutdown_never_blocked": shutdown_ok,
             "comm_healthy": self.comm_healthy(now),
             "safe_for_unsupervised_motion": contract.is_safe_for_unsupervised_motion(),
             "contract": asdict(contract),
