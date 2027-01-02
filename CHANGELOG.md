@@ -70,6 +70,7 @@ These three additions have open defects, see [known gaps](#known-gaps). Do not r
 - **Packing:** jobs that wait at closed stations move to a station that opens. (KasenDing, [#655](https://github.com/valtoryn/warehouse-robotics/pull/655))
 - **Recordings:** the comparison and the export use all frames, not only the first 1000. (KasenDing, [#658](https://github.com/valtoryn/warehouse-robotics/pull/658))
 - **Customer orders:** cancelling a delivered order, or cancelling twice, no longer adds a cancellation event. (KasenDing, [#654](https://github.com/valtoryn/warehouse-robotics/pull/654))
+
 Orders and fleet
 
 - A task for an unknown robot or an unknown SKU returns 400 and creates no order. A customer order is checked completely before its first task is created, and a custom scenario with an unknown SKU no longer resets the running simulation. (Djekia, [#458](https://github.com/valtoryn/warehouse-robotics/pull/458))
