@@ -44,20 +44,32 @@ ANOMALY_METRICS: tuple[str, ...] = (
 # Collapse rule for several samples of one metric that fall into one bucket:
 # counts and event frequencies are summed, percentages/rates/durations and
 # point-in-time snapshots are averaged, and a queue keeps the highest value
-# seen in the bucket. The method is declared next to the metric lists so a
-# new metric cannot be added without choosing one.
+# seen in the bucket. Every metric is listed explicitly so a new metric cannot
+# be added without choosing an aggregation method.
 AGGREGATE_BY_METRIC: dict[str, str] = {
-    **{metric: "sum" for metric in FORECAST_METRICS},
-    **{metric: "average" for metric in ANOMALY_METRICS},
+    # Counts are summed.
+    "incoming_orders": "sum",
+    "task_volume": "sum",
+    "inventory_demand": "sum",
+    "peak_periods": "sum",
+    "expected_fulfillment_volume": "sum",
+    # Point-in-time busy-robot snapshots are averaged so they do not scale
+    # with recorder frame density.
+    "robot_workload": "average",
+    "zone_activity": "average",
+    # Percentages/rates/durations are averaged.
+    "task_completion_time_s": "average",
+    "fleet_throughput_per_hr": "average",
+    "robot_downtime_s": "average",
+    "battery_consumption_rate": "average",
+    "charging_duration_s": "average",
+    "order_fulfillment_time_s": "average",
+    "zone_utilization_pct": "average",
+    # Event frequencies are summed so incident bursts remain visible.
+    "incident_frequency": "sum",
+    # A queue keeps the highest value seen in the bucket.
+    "task_queue_size": "max",
 }
-AGGREGATE_BY_METRIC["task_queue_size"] = "max"
-# robot_workload and zone_activity are busy-robot snapshots, not event counts:
-# average them so results do not scale with telemetry frame density.
-AGGREGATE_BY_METRIC["robot_workload"] = "average"
-AGGREGATE_BY_METRIC["zone_activity"] = "average"
-# incident_frequency emits 1.0 per incident and is anomaly-detected
-# (it lives in ANOMALY_METRICS); keep it summed so bursts are visible.
-AGGREGATE_BY_METRIC["incident_frequency"] = "sum"
 
 
 def load_predictive_config(path: Path | None = None) -> dict[str, Any]:
