@@ -136,6 +136,7 @@ class FleetMixin(_Host):
                     coord.edge_owner.pop(eid, None)
                 if self.service._sim_controller is not None:
                     self.service._sim_controller.simulator.movers.pop(target, None)
+                self._last_mover_edge_idx.pop(target, None)
                 coord.robots.pop(target, None)
                 self.robot_estops.discard(target)
                 self._log("fleet", f"Removed robot {target}", target)

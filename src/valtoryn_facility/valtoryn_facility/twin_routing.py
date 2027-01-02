@@ -5,6 +5,7 @@ Split out of ``twin_engine.py`` (roadmap step 4.3); the methods are unchanged.
 from __future__ import annotations
 
 
+import math
 from typing import TYPE_CHECKING, Any
 
 from .coordinator import FleetCoordinator
@@ -12,6 +13,7 @@ from .pathfinding import (
     VALID_ALGORITHMS,
     compare_algorithms,
 )
+from .twin_core import EDGE_CONGESTION_DECAY_S
 
 
 if TYPE_CHECKING:
@@ -34,9 +36,18 @@ class RoutingMixin(_Host):
 
     def edge_congestion_map(self) -> dict[str, float]:
         coord: FleetCoordinator = self.service.coordinator
+        t = self.now()
+        elapsed = (
+            max(0.0, t - self._edge_congestion_updated_at)
+            if self._edge_congestion_updated_at is not None
+            else 0.0
+        )
+        decay = math.exp(-elapsed / EDGE_CONGESTION_DECAY_S) if elapsed > 0 else 1.0
         cong: dict[str, float] = {}
-        for eid, count in self._edge_traversals.items():
-            cong[eid] = min(3.0, count * 0.08)
+        for eid, heat in self._edge_congestion.items():
+            decayed = heat * decay
+            if decayed > 1e-6:
+                cong[eid] = min(3.0, decayed * 0.08)
         for eid in coord.edge_owner:
             cong[eid] = cong.get(eid, 0.0) + 1.5
         return cong
