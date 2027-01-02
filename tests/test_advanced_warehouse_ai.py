@@ -82,6 +82,62 @@ class TestTwinFeatures(unittest.TestCase):
         self.assertEqual(restored["state"]["overview"]["total_robots"], 4)
         self.assertTrue(twin.snapshots.delete_snapshot(meta["snapshot_id"]))
 
+    def test_snapshot_restore_preserves_stops_maintenance_pauses_and_reports_omissions(self) -> None:
+        _, service, sim, twin = _build_stack(3)
+        twin.set_robot_estop("amr_01", True)
+        twin.start_robot_maintenance("amr_02")
+        service.coordinator.pause_robot("amr_03")
+        twin.create_customer_order(
+            {"customer_name": "Snap-Test", "dropoff_node": "drop_1", "items": [{"sku": "SKU-101", "quantity": 1}]}
+        )
+        twin.inventory.items["SKU-102"].quantity += 7
+        before_nodes = {rid: r.at_node for rid, r in service.coordinator.robots.items()}
+
+        meta = twin.save_snapshot("Stops Check")
+        restored = twin.restore_snapshot(meta["snapshot_id"])
+
+        self.assertEqual(twin.robot_estops, {"amr_01"})
+        self.assertTrue(twin.maintenance.is_in_maintenance("amr_02"))
+        self.assertFalse(service.coordinator.robots["amr_02"].available)
+        self.assertEqual(service.coordinator.paused, {"amr_01", "amr_02", "amr_03"})
+        self.assertEqual(
+            set(restored["not_restored"]),
+            {
+                "customer_orders",
+                "inventory",
+                "fulfillment_pipeline",
+                "robot_health_metrics_and_service_history",
+                "robot_holds_and_offline",
+                "active_routes_and_charging_state",
+                "replay_frames",
+                "telemetry_and_event_history",
+                "platform_and_intelligence_state",
+            },
+        )
+        for _ in range(40):
+            sim.step_once()
+        self.assertEqual(
+            {rid: r.at_node for rid, r in service.coordinator.robots.items()},
+            before_nodes,
+        )
+        self.assertEqual({rid: d for rid, d in twin._total_dist.items() if d > 0}, {})
+
+    def test_snapshot_restore_keeps_pre_estop_pause_and_defers_dispatch(self) -> None:
+        _, service, _sim, twin = _build_stack(2)
+        service.coordinator.pause_robot("amr_01")
+        twin.create_v2_task(pickup_node="pick_1", dropoff_node="drop_1", auto_dispatch=False)
+        twin.trigger_estop("Line check")
+
+        meta = twin.save_snapshot("Estop Check")
+        twin.restore_snapshot(meta["snapshot_id"])
+
+        self.assertTrue(twin.global_estop)
+        self.assertEqual(twin.estop_reason, "Line check")
+        self.assertEqual(service.coordinator.orders[0].state.name, "PENDING")
+        twin.release_estop()
+        self.assertIn("amr_01", service.coordinator.paused)
+        self.assertNotIn("amr_02", service.coordinator.paused)
+
     def test_coordination_and_dynamic_reassignment(self) -> None:
         _, service, sim, twin = _build_stack(4)
         twin.generate_tasks(4)
