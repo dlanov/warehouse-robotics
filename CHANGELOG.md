@@ -69,6 +69,7 @@ These three additions have open defects, see [known gaps](#known-gaps). Do not r
 - **Route planner `congestion_astar`:** a pass of a lane counts once and loses weight with time (time constant 120 s, an estimate). `edge_heat` and the `traversals` of an aisle are now numbers of passes, so they are smaller than before. (KasenDing, [#659](https://github.com/valtoryn/warehouse-robotics/pull/659))
 - **Packing:** jobs that wait at closed stations move to a station that opens. (KasenDing, [#655](https://github.com/valtoryn/warehouse-robotics/pull/655))
 - **Recordings:** the comparison and the export use all frames, not only the first 1000. (KasenDing, [#658](https://github.com/valtoryn/warehouse-robotics/pull/658))
+- **Forecasts and anomaly check:** several measurements in one time step are added up only for counts. Percentages, rates and durations use the average, and the task queue uses the highest value. Before, a constant use of 50 % with ten measurements was reported as 500 %. (aviG69, [#665](https://github.com/valtoryn/warehouse-robotics/pull/665))
 - **Customer orders:** cancelling a delivered order, or cancelling twice, no longer adds a cancellation event. (KasenDing, [#654](https://github.com/valtoryn/warehouse-robotics/pull/654))
 
 Orders and fleet
