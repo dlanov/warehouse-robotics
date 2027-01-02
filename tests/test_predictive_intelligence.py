@@ -123,6 +123,74 @@ class PredictivePipelineAndForecastTests(unittest.TestCase):
         self.assertTrue(any("Insufficient history" in lim for lim in fc["explainability"]["limitations"]))
 
 
+class PredictiveAggregationTests(unittest.TestCase):
+    """Regression tests for issue #627: samples of one metric in one bucket must
+    be collapsed with the metric-appropriate method, not always summed."""
+
+    def setUp(self) -> None:
+        self.cfg = load_predictive_config()
+
+    def test_count_metric_sums_multiple_samples_per_bucket(self) -> None:
+        raw = [(i * 10.0, 1.0) for i in range(10)]  # ten order-count samples in one bucket
+        series = prepare_time_series(
+            raw, warehouse_id="wh1", metric="task_volume", bucket_seconds=100.0, as_of=1000.0
+        )
+        self.assertEqual([p.value for p in series.points], [10.0])
+
+    def test_rate_metric_averages_multiple_samples_per_bucket(self) -> None:
+        # Ten constant 50 % utilization samples in one bucket used to sum to 500 %.
+        raw = [(i * 10.0, 50.0) for i in range(10)]
+        series = prepare_time_series(
+            raw, warehouse_id="wh1", metric="zone_utilization_pct", bucket_seconds=100.0, as_of=1000.0
+        )
+        self.assertEqual([p.value for p in series.points], [50.0])
+
+    def test_queue_metric_keeps_highest_sample_per_bucket(self) -> None:
+        # Bucket 0 holds 2, 7 and 4; bucket 1 holds 1. Queue keeps the max per bucket.
+        raw = [(0.0, 2.0), (30.0, 7.0), (50.0, 4.0), (150.0, 1.0)]
+        series = prepare_time_series(
+            raw, warehouse_id="wh1", metric="task_queue_size", bucket_seconds=100.0, as_of=1000.0
+        )
+        self.assertEqual([p.value for p in series.points], [7.0, 1.0])
+
+    def test_explicit_aggregate_overrides_metric_default(self) -> None:
+        raw = [(0.0, 10.0), (20.0, 20.0)]
+        averaged = prepare_time_series(
+            raw, warehouse_id="wh1", metric="zone_utilization_pct", bucket_seconds=100.0, as_of=1000.0
+        )
+        self.assertEqual([p.value for p in averaged.points], [15.0])
+        summed = prepare_time_series(
+            raw,
+            warehouse_id="wh1",
+            metric="zone_utilization_pct",
+            bucket_seconds=100.0,
+            as_of=1000.0,
+            aggregate="sum",
+        )
+        self.assertEqual([p.value for p in summed.points], [30.0])
+
+    def test_constant_percentage_series_raises_no_anomaly(self) -> None:
+        # Issue #627: constant 50 % with ten samples per step summed to 500 % and
+        # triggered "observed vs baseline median 50" HIGH anomalies. Averaging
+        # keeps every step at 50 %, so the anomaly check stays silent.
+        raw = [(step * 100.0 + sample * 10.0, 50.0) for step in range(12) for sample in range(10)]
+        series = prepare_time_series(
+            raw,
+            warehouse_id="wh1",
+            metric="zone_utilization_pct",
+            bucket_seconds=100.0,
+            as_of=1200.0,
+        )
+        self.assertEqual([p.value for p in series.points], [50.0] * 12)
+        found = detect_operational_anomalies(
+            {"zone_utilization_pct": series},
+            warehouse_id="wh1",
+            config=self.cfg,
+            now=5000.0,
+        )
+        self.assertEqual(found, [])
+
+
 class PlanningBottleneckAnomalyRecommendationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.cfg = load_predictive_config()

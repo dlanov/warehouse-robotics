@@ -41,6 +41,15 @@ ANOMALY_METRICS: tuple[str, ...] = (
     "zone_utilization_pct",
     "incident_frequency",
 )
+# Collapse rule for several samples of one metric that fall into one bucket:
+# counts are summed, percentages/rates/durations are averaged, and a queue
+# keeps the highest value seen in the bucket. The method is declared next to
+# the metric lists so a new metric cannot be added without choosing one.
+AGGREGATE_BY_METRIC: dict[str, str] = {
+    **{metric: "sum" for metric in FORECAST_METRICS},
+    **{metric: "average" for metric in ANOMALY_METRICS},
+}
+AGGREGATE_BY_METRIC["task_queue_size"] = "max"
 
 
 def load_predictive_config(path: Path | None = None) -> dict[str, Any]:
@@ -134,6 +143,7 @@ def prepare_time_series(
     clip_outliers_iqr: float | None = None,
     data_origin: str = "simulated",
     non_negative: bool = True,
+    aggregate: str | None = None,
 ) -> PreparedSeries:
     """Validate, bucket, enforce ``as_of`` cutoff, and flag gaps/outliers.
 
@@ -146,8 +156,12 @@ def prepare_time_series(
         raise ValueError("as_of must be finite")
     if fill_missing not in ("none", "zero", "carry_forward"):
         raise ValueError(f"unsupported fill_missing mode: {fill_missing!r}")
+    if aggregate is None:
+        aggregate = AGGREGATE_BY_METRIC.get(metric, "sum")
+    if aggregate not in ("sum", "average", "max"):
+        raise ValueError(f"unsupported aggregate method: {aggregate!r}")
 
-    buckets: dict[int, float] = {}
+    buckets: dict[int, list[float]] = {}
     invalid_dropped = 0
     for ts_raw, val_raw in raw_points:
         ts = validate_numeric(ts_raw)
@@ -159,7 +173,7 @@ def prepare_time_series(
             # Strict anti-leakage cutoff: never consume observations after as_of.
             continue
         idx = int(math.floor(ts / bucket_seconds))
-        buckets[idx] = buckets.get(idx, 0.0) + val
+        buckets.setdefault(idx, []).append(val)
 
     if not buckets:
         return PreparedSeries(
@@ -185,7 +199,13 @@ def prepare_time_series(
     for idx in range(start_idx, end_idx + 1):
         b_ts = idx * bucket_seconds
         if idx in buckets:
-            v = buckets[idx]
+            samples = buckets[idx]
+            if aggregate == "average":
+                v = sum(samples) / len(samples)
+            elif aggregate == "max":
+                v = max(samples)
+            else:
+                v = sum(samples)
             ordered.append(ObservationPoint(bucket_ts=b_ts, value=v, raw_value=v))
             last_val = v
         else:
