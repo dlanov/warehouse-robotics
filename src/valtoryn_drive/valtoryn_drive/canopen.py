@@ -99,6 +99,7 @@ class CiA402State(Enum):
     SWITCHED_ON = "switched_on"
     OPERATION_ENABLED = "operation_enabled"
     QUICK_STOP_ACTIVE = "quick_stop_active"
+    FAULT_REACTION_ACTIVE = "fault_reaction_active"
     FAULT = "fault"
 
 
@@ -110,8 +111,113 @@ STATUSWORD_BY_STATE = {
     CiA402State.SWITCHED_ON: 0x0023,
     CiA402State.OPERATION_ENABLED: 0x0027,
     CiA402State.QUICK_STOP_ACTIVE: 0x0007,
+    CiA402State.FAULT_REACTION_ACTIVE: 0x000F,
     CiA402State.FAULT: 0x0008,
 }
+
+
+# Valid state transitions defined by the CiA 402-1 state machine.
+VALID_CIA402_TRANSITIONS: dict[CiA402State, frozenset[CiA402State]] = {
+    CiA402State.NOT_READY_TO_SWITCH_ON: frozenset({
+        CiA402State.SWITCH_ON_DISABLED,
+        CiA402State.FAULT_REACTION_ACTIVE,
+        CiA402State.FAULT,
+    }),
+    CiA402State.SWITCH_ON_DISABLED: frozenset({
+        CiA402State.READY_TO_SWITCH_ON,
+        CiA402State.FAULT_REACTION_ACTIVE,
+        CiA402State.FAULT,
+    }),
+    CiA402State.READY_TO_SWITCH_ON: frozenset({
+        CiA402State.SWITCH_ON_DISABLED,
+        CiA402State.SWITCHED_ON,
+        CiA402State.FAULT_REACTION_ACTIVE,
+        CiA402State.FAULT,
+    }),
+    CiA402State.SWITCHED_ON: frozenset({
+        CiA402State.SWITCH_ON_DISABLED,
+        CiA402State.READY_TO_SWITCH_ON,
+        CiA402State.OPERATION_ENABLED,
+        CiA402State.FAULT_REACTION_ACTIVE,
+        CiA402State.FAULT,
+    }),
+    CiA402State.OPERATION_ENABLED: frozenset({
+        CiA402State.SWITCH_ON_DISABLED,
+        CiA402State.READY_TO_SWITCH_ON,
+        CiA402State.SWITCHED_ON,
+        CiA402State.QUICK_STOP_ACTIVE,
+        CiA402State.FAULT_REACTION_ACTIVE,
+        CiA402State.FAULT,
+    }),
+    CiA402State.QUICK_STOP_ACTIVE: frozenset({
+        CiA402State.SWITCH_ON_DISABLED,
+        CiA402State.OPERATION_ENABLED,
+        CiA402State.FAULT_REACTION_ACTIVE,
+        CiA402State.FAULT,
+    }),
+    CiA402State.FAULT_REACTION_ACTIVE: frozenset({
+        CiA402State.FAULT,
+    }),
+    CiA402State.FAULT: frozenset({
+        CiA402State.SWITCH_ON_DISABLED,
+    }),
+}
+
+
+def is_valid_cia402_transition(current: CiA402State, target: CiA402State) -> bool:
+    """Return True if transitioning from ``current`` to ``target`` is permitted by CiA 402-1."""
+    if current is target:
+        return True
+    return target in VALID_CIA402_TRANSITIONS.get(current, frozenset())
+
+
+def evaluate_controlword_transition(
+    current: CiA402State, controlword: int, *, fault_reset_edge: bool = False
+) -> CiA402State | None:
+    """Compute the next CiA 402 state for ``controlword``, or ``None`` if invalid.
+
+    Follows the CiA 402-1 state transition table (transitions 2–15).
+    ``fault_reset_edge`` must be True only on a 0->1 transition of bit 7.
+    """
+    cw = controlword & 0xFFFF
+    if current is CiA402State.FAULT_REACTION_ACTIVE:
+        return None
+    if current is CiA402State.FAULT:
+        if fault_reset_edge:
+            return CiA402State.SWITCH_ON_DISABLED
+        return None
+    if cw == CW_DISABLE_VOLTAGE:
+        if current in (
+            CiA402State.READY_TO_SWITCH_ON,
+            CiA402State.SWITCHED_ON,
+            CiA402State.OPERATION_ENABLED,
+            CiA402State.QUICK_STOP_ACTIVE,
+        ):
+            return CiA402State.SWITCH_ON_DISABLED
+        return current if current is CiA402State.SWITCH_ON_DISABLED else None
+    if cw == CW_QUICK_STOP:
+        if current is CiA402State.OPERATION_ENABLED:
+            return CiA402State.QUICK_STOP_ACTIVE
+        if current in (CiA402State.READY_TO_SWITCH_ON, CiA402State.SWITCHED_ON):
+            return CiA402State.SWITCH_ON_DISABLED
+        return current if current is CiA402State.QUICK_STOP_ACTIVE else None
+    if cw == CW_SHUTDOWN:
+        if current in (
+            CiA402State.SWITCH_ON_DISABLED,
+            CiA402State.SWITCHED_ON,
+            CiA402State.OPERATION_ENABLED,
+        ):
+            return CiA402State.READY_TO_SWITCH_ON
+        return current if current is CiA402State.READY_TO_SWITCH_ON else None
+    if cw == CW_SWITCH_ON:
+        if current in (CiA402State.READY_TO_SWITCH_ON, CiA402State.OPERATION_ENABLED):
+            return CiA402State.SWITCHED_ON
+        return current if current is CiA402State.SWITCHED_ON else None
+    if cw == CW_ENABLE_OPERATION:
+        if current in (CiA402State.SWITCHED_ON, CiA402State.QUICK_STOP_ACTIVE):
+            return CiA402State.OPERATION_ENABLED
+        return current if current is CiA402State.OPERATION_ENABLED else None
+    return None
 
 
 def decode_statusword(statusword: int) -> CiA402State:
@@ -122,6 +228,8 @@ def decode_statusword(statusword: int) -> CiA402State:
     (bit14) bits do not change the device state.
     """
     sw = statusword & 0x007F
+    if (sw & 0x004F) == 0x000F:  # fault reaction active (bits 0-3 set, bit 6 clear)
+        return CiA402State.FAULT_REACTION_ACTIVE
     if sw & 0x0008:  # fault
         return CiA402State.FAULT
     if sw & 0x0040:  # switch on disabled
@@ -419,3 +527,24 @@ def decode_heartbeat(data: bytes) -> tuple[int, int] | None:
         return None
     toggle = data[1] & 0x0F if len(data) > 1 else 0
     return data[0], toggle
+
+
+def encode_emcy(error_code: int, error_register: int, node_id: int) -> bytes:
+    """Encode a standard 8-byte CiA 301 EMCY payload."""
+    return (
+        struct.pack(
+            "<HBBBBB",
+            error_code & 0xFFFF,
+            error_register & 0xFF,
+            node_id & 0xFF,
+            0,
+            0,
+            0,
+        )
+        + b"\x00"
+    )
+
+
+def emcy_reset_frame(node_id: int) -> CanFrame:
+    """Build a CiA 301 EMCY error-reset frame (error code 0x0000)."""
+    return CanFrame(EMCY_BASE + (node_id & 0x7F), encode_emcy(0x0000, 0x00, node_id))

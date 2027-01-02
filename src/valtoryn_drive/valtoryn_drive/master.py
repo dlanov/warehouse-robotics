@@ -74,6 +74,11 @@ class PhysicalCiA402Drive:
         self._last_tpdo2 = 0.0
         self._tpdo1_raw: dict[str, float] = {}
         self._tpdo2_raw: dict[str, float] = {}
+        self.sdo_errors = 0
+        self.emcy_count = 0
+        self.last_emcy_code = 0
+        self.last_fault_reason = ""
+        self.reconnect_attempts = 0
 
         self._lock = threading.RLock()
         self._rx: list[SdoResponse] = []
@@ -133,7 +138,12 @@ class PhysicalCiA402Drive:
             self._mode = int(values.get("mode", self._mode))
             self._last_tpdo2 = time.monotonic()
             self.state = co.decode_statusword(statusword)
-            self._fault = self.state is CiA402State.FAULT
+            self._fault = self.state in (
+                CiA402State.FAULT,
+                CiA402State.FAULT_REACTION_ACTIVE,
+            )
+            if self._fault and not self.last_fault_reason:
+                self.last_fault_reason = f"statusword_{self.state.value}"
 
     def _on_heartbeat(self, frame: CanFrame) -> None:
         parsed = co.decode_heartbeat(frame.data)
@@ -149,10 +159,13 @@ class PhysicalCiA402Drive:
             code = int.from_bytes(frame.data[:2], "little")
             with self._lock:
                 self._error_code = code
+                self.last_emcy_code = code
+                self.emcy_count += 1
                 # 0x00xx is "error reset". It does not clear the fault here: the last statusword
                 # can be older than the error, so the next one decides (_on_tpdo2).
                 if code >> 8:
                     self._fault = True
+                    self.last_fault_reason = f"emcy_{code:#06x}"
 
     # -- liveness --------------------------------------------------------------
     @property
@@ -165,6 +178,30 @@ class PhysicalCiA402Drive:
     def heartbeat_ok(self) -> bool:
         """Node-guard verdict: a heartbeat arrived inside the EDS deadline."""
         return self.heartbeat_age <= self.eds.heartbeat_timeout
+
+    @property
+    def tpdo1_age(self) -> float | None:
+        if self._last_tpdo1 <= 0.0:
+            return None
+        return time.monotonic() - self._last_tpdo1
+
+    @property
+    def tpdo2_age(self) -> float | None:
+        if self._last_tpdo2 <= 0.0:
+            return None
+        return time.monotonic() - self._last_tpdo2
+
+    def pdo_ok(self, max_age_s: float | None = None) -> bool:
+        """Return True if both TPDO1 and TPDO2 arrived within ``max_age_s``."""
+        limit = self.eds.heartbeat_timeout if max_age_s is None else float(max_age_s)
+        a1 = self.tpdo1_age
+        a2 = self.tpdo2_age
+        return a1 is not None and a2 is not None and a1 <= limit and a2 <= limit
+
+    @property
+    def is_operational(self) -> bool:
+        """True when NMT heartbeat is operational and node is alive."""
+        return self.heartbeat_ok and self._heartbeat_state == co.HB_OPERATIONAL
 
     @property
     def lost(self) -> bool:
@@ -185,11 +222,13 @@ class PhysicalCiA402Drive:
         self.bus.send(frame)
         response = self._await_response(time.monotonic() + timeout)
         if response is None:
+            self.sdo_errors += 1
             raise SdoTimeout(
                 f"no SDO response from node {self.node_id} for "
                 f"{index:#06x}:{subindex} within {timeout:.3f}s"
             )
         if response.aborted:
+            self.sdo_errors += 1
             raise SdoAbort(index, subindex, response.abort_code or 0)
         return response
 
@@ -389,14 +428,79 @@ class PhysicalCiA402Drive:
         self._nmt_operational = False
         self._enabled = False
 
+    def reset_fault(self, timeout: float | None = None) -> bool:
+        """Send an edge-triggered CiA 402 fault reset and confirm SWITCH_ON_DISABLED."""
+        step_timeout = timeout if timeout is not None else max(4 * self.eds.heartbeat_timeout, 0.5)
+        self.send_controlword(co.CW_FAULT_RESET)
+        time.sleep(self.control_period * 2)
+        self.send_controlword(0x0000)
+        ok = self._wait_for_state(
+            {CiA402State.SWITCH_ON_DISABLED}, time.monotonic() + step_timeout
+        )
+        if ok:
+            with self._lock:
+                self._fault = False
+                self.last_fault_reason = ""
+        return ok
+
+    def reconnect(
+        self,
+        *,
+        max_retries: int = 3,
+        retry_delay: float = 0.05,
+        step_timeout: float | None = None,
+        check_fault: Callable[[], None] | None = None,
+    ) -> bool:
+        """Bounded NMT restart + enable attempt; never loops infinitely."""
+        if max_retries < 1:
+            raise ValueError("max_retries must be >= 1")
+        for attempt in range(1, max_retries + 1):
+            self.reconnect_attempts += 1
+            if check_fault is not None:
+                check_fault()
+            if self.enable(step_timeout=step_timeout, check_fault=check_fault):
+                return True
+            if attempt < max_retries and retry_delay > 0.0:
+                time.sleep(retry_delay)
+        return False
+
+    def diagnostics(self) -> dict[str, object]:
+        """Structured health and protocol snapshot for observability and HIL reports."""
+        with self._lock:
+            return {
+                "node_id": self.node_id,
+                "name": self.eds.name,
+                "state": self.state.value,
+                "statusword": self._statusword,
+                "error_code": self._error_code,
+                "mode": self._mode,
+                "fault": self._fault,
+                "last_fault_reason": self.last_fault_reason,
+                "enabled": self._enabled,
+                "heartbeat_ok": self.heartbeat_ok,
+                "heartbeat_state": self._heartbeat_state,
+                "is_operational": self.is_operational,
+                "tpdo1_age_s": self.tpdo1_age,
+                "tpdo2_age_s": self.tpdo2_age,
+                "pdo_ok": self.pdo_ok(),
+                "sdo_errors": self.sdo_errors,
+                "emcy_count": self.emcy_count,
+                "last_emcy_code": self.last_emcy_code,
+                "reconnect_attempts": self.reconnect_attempts,
+            }
+
     # -- cyclic update ---------------------------------------------------------
     def tick(self, dt: float | None = None) -> None:
         """Refresh watchdog state; the drive itself is not simulated."""
         with self._lock:
-            if self._fault or self.state is CiA402State.FAULT:
+            if self._fault or self.state in (
+                CiA402State.FAULT,
+                CiA402State.FAULT_REACTION_ACTIVE,
+            ):
                 self._fault = True
             elif self._enabled and self._last_heartbeat > 0.0 and self.lost:
                 self._fault = True
+                self.last_fault_reason = "heartbeat_lost"
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -416,3 +520,59 @@ class PhysicalCiA402Drive:
                 "enabled": self._enabled,
                 "controlword": self._controlword,
             }
+
+
+def discover_can_nodes(
+    bus,
+    node_ids: Iterable[int] = range(1, 128),
+    *,
+    timeout: float = 0.03,
+) -> list[dict[str, int]]:
+    """Probe CANopen nodes on ``bus`` by reading identity object 0x1018:01/02.
+
+    Works identically on ``VirtualCanBus`` and ``SocketCanBus``.
+    Returns a list of ``{"node_id": int, "vendor_id": int, "product_code": int}``.
+    """
+    found: list[dict[str, int]] = []
+    for nid in node_ids:
+        if not (1 <= nid <= 127):
+            continue
+        responses: list[SdoResponse] = []
+
+        def _rx(frame: CanFrame, *, _resp: list[SdoResponse] = responses) -> None:
+            parsed = co.parse_sdo_frame(frame)
+            if parsed is not None:
+                _resp.append(parsed)
+
+        with initial_subscriptions(bus):
+            bus.subscribe(co.SDO_RX_BASE + nid, _rx)
+
+        def _read_u32(
+            subindex: int,
+            *,
+            _nid: int = nid,
+            _resp: list[SdoResponse] = responses,
+        ) -> int | None:
+            _resp.clear()
+            bus.send(co.sdo_upload_request(co.OD_IDENTITY_VENDOR, subindex, _nid))
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if _resp:
+                    resp = _resp.pop(0)
+                    if resp.aborted or len(resp.data) == 0:
+                        return None
+                    return int.from_bytes(resp.data.ljust(4, b"\x00")[:4], "little")
+                time.sleep(0.001)
+            return None
+
+        vendor = _read_u32(1)
+        if vendor is not None:
+            product = _read_u32(2) or 0
+            found.append(
+                {
+                    "node_id": nid,
+                    "vendor_id": vendor,
+                    "product_code": product,
+                }
+            )
+    return found
