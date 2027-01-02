@@ -230,6 +230,44 @@ class TestSessionReplayStore(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_compare_and_export_include_all_frames_past_1000(self) -> None:
+        store = SessionReplayStore(db_path=":memory:")
+        try:
+            s1 = store.start_session("wh_a", "Long Run", seed=7)
+            s2 = store.start_session("wh_a", "Short Run", seed=8)
+            for i in range(1500):
+                state = _sample_state(float(i))
+                state["analytics"]["tasks_completed"] = i
+                state["analytics"]["total_distance_m"] = float(i)
+                store.record_frame(s1["session_id"], "wh_a", state)
+            for t, done in ((0.0, 1), (10.0, 5)):
+                state = _sample_state(t)
+                state["analytics"]["tasks_completed"] = done
+                store.record_frame(s2["session_id"], "wh_a", state)
+            store.stop_session(s1["session_id"], "wh_a")
+            store.stop_session(s2["session_id"], "wh_a")
+
+            # Paginated get_frames keeps its 1000-frame cap.
+            page = store.get_frames(s1["session_id"], "wh_a", limit=2000)
+            self.assertEqual(page["total"], 1500)
+            self.assertEqual(page["count"], 1000)
+
+            cmp_res = store.compare_sessions(s1["session_id"], s2["session_id"], "wh_a")
+            self.assertEqual(cmp_res["session_a"]["frames"], 1500)
+            self.assertEqual(cmp_res["session_a"]["duration_sim_s"], 1499.0)
+            self.assertEqual(cmp_res["session_a"]["tasks_completed"], 1499)
+            self.assertEqual(cmp_res["session_a"]["total_distance_m"], 1499.0)
+            self.assertEqual(cmp_res["delta"]["tasks_completed"], 5 - 1499)
+
+            exp = store.export_session(s1["session_id"], "wh_a")
+            self.assertEqual(exp["session"]["frame_count"], 1500)
+            self.assertEqual(len(exp["frames"]), 1500)
+            self.assertEqual(exp["frames"][0]["sim_time"], 0.0)
+            self.assertEqual(exp["frames"][-1]["sim_time"], 1499.0)
+            self.assertEqual(exp["frames"][-1]["analytics"]["tasks_completed"], 1499)
+        finally:
+            store.close()
+
 
 class TestWarehouseRegistry(unittest.TestCase):
     def test_multi_warehouse_isolation_and_comparison(self) -> None:

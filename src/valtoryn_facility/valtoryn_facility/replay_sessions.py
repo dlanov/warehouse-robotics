@@ -311,6 +311,18 @@ class SessionReplayStore:
             "frame": frame,
         }
 
+    @staticmethod
+    def _decode_frame_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "sim_time": float(row["sim_time"]),
+            "wall_time": float(row["wall_time"]),
+            "data_origin": "replayed",
+            "is_live": False,
+            "robots": json.loads(row["robots_json"]),
+            "orders": json.loads(row["orders_json"]),
+            "analytics": json.loads(row["analytics_json"]),
+        }
+
     def get_frames(
         self,
         session_id: str,
@@ -339,18 +351,7 @@ class SessionReplayStore:
                 f"SELECT * FROM replay_frames WHERE {where} ORDER BY id ASC LIMIT ? OFFSET ?",
                 (*params, clamped, off),
             ).fetchall()
-        frames = [
-            {
-                "sim_time": float(r["sim_time"]),
-                "wall_time": float(r["wall_time"]),
-                "data_origin": "replayed",
-                "is_live": False,
-                "robots": json.loads(r["robots_json"]),
-                "orders": json.loads(r["orders_json"]),
-                "analytics": json.loads(r["analytics_json"]),
-            }
-            for r in rows
-        ]
+        frames = [self._decode_frame_row(r) for r in rows]
         return {
             "session_id": session_id,
             "warehouse_id": warehouse_id,
@@ -363,9 +364,12 @@ class SessionReplayStore:
         }
 
     def export_session(self, session_id: str, warehouse_id: str) -> dict[str, Any]:
-        meta = self.get_session_meta(session_id, warehouse_id)
-        frames = self.get_frames(session_id, warehouse_id, limit=1000)
         with self._lock:
+            meta = self.get_session_meta(session_id, warehouse_id)
+            frame_rows = self._conn.execute(
+                "SELECT * FROM replay_frames WHERE session_id=? AND warehouse_id=? ORDER BY id ASC",
+                (session_id, warehouse_id),
+            ).fetchall()
             ev_rows = self._conn.execute(
                 "SELECT * FROM replay_events WHERE session_id=? AND warehouse_id=? ORDER BY id ASC",
                 (session_id, warehouse_id),
@@ -375,7 +379,7 @@ class SessionReplayStore:
             "data_origin": "replayed",
             "is_live": False,
             "session": meta,
-            "frames": frames["frames"],
+            "frames": [self._decode_frame_row(r) for r in frame_rows],
             "events": [
                 {
                     "sim_time": float(e["sim_time"]),
@@ -389,15 +393,35 @@ class SessionReplayStore:
 
     def compare_sessions(self, session_a: str, session_b: str, warehouse_id: str) -> dict[str, Any]:
         def _summary(sid: str) -> dict[str, Any]:
-            meta = self.get_session_meta(sid, warehouse_id)
-            frames = self.get_frames(sid, warehouse_id, limit=1000)["frames"]
-            last_an = frames[-1]["analytics"] if frames else {}
-            duration = round(frames[-1]["sim_time"] - frames[0]["sim_time"], 2) if len(frames) >= 2 else 0.0
+            with self._lock:
+                meta = self.get_session_meta(sid, warehouse_id)
+                frame_count = int(
+                    self._conn.execute(
+                        "SELECT COUNT(*) FROM replay_frames WHERE session_id=? AND warehouse_id=?",
+                        (sid, warehouse_id),
+                    ).fetchone()[0]
+                )
+                first = self._conn.execute(
+                    "SELECT sim_time FROM replay_frames WHERE session_id=? AND warehouse_id=? "
+                    "ORDER BY id ASC LIMIT 1",
+                    (sid, warehouse_id),
+                ).fetchone()
+                last = self._conn.execute(
+                    "SELECT sim_time, analytics_json FROM replay_frames WHERE session_id=? AND warehouse_id=? "
+                    "ORDER BY id DESC LIMIT 1",
+                    (sid, warehouse_id),
+                ).fetchone()
+            last_an = json.loads(last["analytics_json"]) if last is not None else {}
+            duration = (
+                round(float(last["sim_time"]) - float(first["sim_time"]), 2)
+                if frame_count >= 2 and first is not None and last is not None
+                else 0.0
+            )
             return {
                 "session_id": sid,
                 "name": meta["name"],
                 "seed": meta["seed"],
-                "frames": len(frames),
+                "frames": frame_count,
                 "duration_sim_s": duration,
                 "tasks_completed": last_an.get("tasks_completed", 0),
                 "throughput_per_hour": last_an.get("throughput_per_hour", 0.0),
