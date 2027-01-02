@@ -183,6 +183,103 @@ class OmsFilterAndPackingTests(unittest.TestCase):
         self.assertEqual(bad_done[0].job_id, bad_job.job_id)
         self.assertFalse(bad_done[0].verified_ok)
 
+    def test_opening_station_reroutes_waiting_jobs_from_closed_stations_in_order(self) -> None:
+        facility = load_facility(FACILITY_PATH)
+        mgr = PackingStationManager(facility, default_capacity=1, pack_time_per_unit_s=1.0)
+        station_ids = sorted(mgr.stations)
+        self.assertGreaterEqual(len(station_ids), 3)
+        for sid in station_ids:
+            mgr.set_station_available(sid, False, sim_time=0.0)
+
+        low_job, _ = mgr.enqueue_delivery(
+            customer_order_id="CO-1", task_id="t-1", target_node="drop_1",
+            sku="SKU-101", quantity=1, barcode_expected="BC-101", barcode_scanned="BC-101",
+            priority=0, sim_time=1.0,
+        )
+        normal_job, _ = mgr.enqueue_delivery(
+            customer_order_id="CO-2", task_id="t-2", target_node="drop_1",
+            sku="SKU-102", quantity=1, barcode_expected="BC-102", barcode_scanned="BC-102",
+            priority=1, sim_time=0.5,
+        )
+        high_job, _ = mgr.enqueue_delivery(
+            customer_order_id="CO-3", task_id="t-3", target_node="drop_2",
+            sku="SKU-103", quantity=1, barcode_expected="BC-103", barcode_scanned="BC-103",
+            priority=3, sim_time=2.0,
+        )
+        own_job, _ = mgr.enqueue_delivery(
+            customer_order_id="CO-4", task_id="t-4", target_node="drop_3",
+            sku="SKU-104", quantity=1, barcode_expected="BC-104", barcode_scanned="BC-104",
+            priority=2, sim_time=1.5,
+        )
+
+        drop_1_id = mgr.node_to_station["drop_1"]
+        drop_2_id = mgr.node_to_station["drop_2"]
+        target_id = own_job.station_id
+        res = mgr.set_station_available(target_id, True, sim_time=3.0)
+        self.assertEqual(
+            res["rerouted_jobs"],
+            [
+                {"job_id": high_job.job_id, "from": drop_2_id, "to": target_id},
+                {"job_id": normal_job.job_id, "from": drop_1_id, "to": target_id},
+                {"job_id": low_job.job_id, "from": drop_1_id, "to": target_id},
+            ],
+        )
+        self.assertEqual(high_job.rerouted_from, drop_2_id)
+        self.assertEqual(normal_job.rerouted_from, drop_1_id)
+        self.assertEqual(low_job.rerouted_from, drop_1_id)
+        self.assertEqual(own_job.rerouted_from, "")
+        for sid, st in mgr.stations.items():
+            if sid != target_id:
+                self.assertEqual(st.queue, [])
+        self.assertEqual(
+            [j.job_id for j in mgr.stations[target_id].queue],
+            [high_job.job_id, own_job.job_id, normal_job.job_id, low_job.job_id],
+        )
+
+    def test_order_reaches_fulfilled_when_another_station_opens(self) -> None:
+        _service, sim, twin = build_fulfillment_stack(robot_count=1)
+        fp = twin.fulfillment
+        for sid in list(fp.packing.stations):
+            fp.toggle_packing_station(sid, False)
+
+        order = fp.create_order(
+            {
+                "customer_name": "Closed-Stations",
+                "priority": "NORMAL",
+                "dropoff_node": "drop_1",
+                "items": [{"sku": "SKU-101", "quantity": 1}],
+            }
+        )
+        coid = order["customer_order_id"]
+        for _ in range(400):
+            sim.step_once()
+            if twin.oms.orders[coid].status == "PACKING":
+                break
+        self.assertEqual(twin.oms.orders[coid].status, "PACKING")
+        origin_id = fp.packing.node_to_station["drop_1"]
+        self.assertEqual(len(fp.packing.stations[origin_id].queue), 1)
+        waiting_job = fp.packing.stations[origin_id].queue[0]
+
+        for _ in range(40):
+            sim.step_once()
+        self.assertEqual(twin.oms.orders[coid].status, "PACKING")
+
+        other_id = next(sid for sid in sorted(fp.packing.stations) if sid != origin_id)
+        reopened = fp.toggle_packing_station(other_id, True)
+        self.assertEqual(
+            reopened["rerouted_jobs"],
+            [{"job_id": waiting_job.job_id, "from": origin_id, "to": other_id}],
+        )
+        self.assertEqual(waiting_job.rerouted_from, origin_id)
+        self.assertEqual(waiting_job.station_id, other_id)
+        self.assertEqual(fp.packing.stations[origin_id].queue, [])
+
+        for _ in range(400):
+            sim.step_once()
+            if twin.oms.orders[coid].status == "FULFILLED":
+                break
+        self.assertEqual(twin.oms.orders[coid].status, "FULFILLED")
+
 
 class OptimizationAndSlottingTests(unittest.TestCase):
     def test_scorer_batching_route_and_dependencies(self) -> None:
