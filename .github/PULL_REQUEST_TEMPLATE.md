@@ -1,4 +1,4 @@
-<!-- Short answers are fine. Needed before a merge: green CI, the section "AI assistance", and the confirmation below it. -->
+<!-- Short answers are fine. Needed before a merge: green CI, the section "AI assistance" (maintainers may leave it out), and the confirmation below it. -->
 
 ## What and why
 
