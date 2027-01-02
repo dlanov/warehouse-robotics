@@ -121,11 +121,12 @@ def stamp_from_message_age(receipt: float, message_age: float) -> float:
     even if the safety domain stopped publishing long ago.
 
     A non-finite age (unset stamp, bad clock) returns NaN, which ``evaluate``
-    denies. A stamp in the future gives a negative age and is denied too once
-    it exceeds the heartbeat timeout."""
+    denies. A stamp in the future gives a negative age, and its distance from
+    the local clock counts as age: the result is never later than ``receipt``,
+    so a message refused for being too far ahead cannot turn valid later."""
     if not math.isfinite(message_age) or not math.isfinite(receipt):
         return float("nan")
-    return receipt - message_age
+    return receipt - abs(message_age)
 
 
 def evaluate(

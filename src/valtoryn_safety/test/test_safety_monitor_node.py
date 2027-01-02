@@ -88,6 +88,14 @@ class VerdictTests(unittest.TestCase):
     def test_stamp_in_the_future_beyond_the_timeout_denies(self):
         self.assertFalse(core_with(age=-2.0).allows_motion(100.0))
 
+    def test_future_stamp_never_becomes_fresh(self):
+        core = core_with(receipt=100.0, age=-10.0)
+        for now in (100.0, 109.5, 110.0, 110.5, 111.0, 200.0):
+            with self.subTest(now=now):
+                self.assertFalse(core.allows_motion(now))
+        core.on_status(status(), 201.0, 0.0)
+        self.assertTrue(core.allows_motion(201.0))
+
     def test_newest_status_replaces_the_previous_one(self):
         core = core_with(status(emergency_stop_active=True))
         self.assertFalse(core.allows_motion(100.0))
