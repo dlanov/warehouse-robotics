@@ -25,6 +25,8 @@ FORECAST_METRICS: tuple[str, ...] = (
     "incoming_orders",
     "task_volume",
     "inventory_demand",
+    "robot_workload",
+    "zone_activity",
     "peak_periods",
     "expected_fulfillment_volume",
 )
@@ -37,8 +39,6 @@ ANOMALY_METRICS: tuple[str, ...] = (
     "task_queue_size",
     "order_fulfillment_time_s",
     "zone_utilization_pct",
-    "robot_workload",
-    "zone_activity",
     "incident_frequency",
 )
 # Collapse rule for several samples of one metric that fall into one bucket:
@@ -51,6 +51,10 @@ AGGREGATE_BY_METRIC: dict[str, str] = {
     **{metric: "average" for metric in ANOMALY_METRICS},
 }
 AGGREGATE_BY_METRIC["task_queue_size"] = "max"
+# robot_workload and zone_activity are busy-robot snapshots, not event counts:
+# average them so results do not scale with telemetry frame density.
+AGGREGATE_BY_METRIC["robot_workload"] = "average"
+AGGREGATE_BY_METRIC["zone_activity"] = "average"
 # incident_frequency emits 1.0 per incident and is anomaly-detected
 # (it lives in ANOMALY_METRICS); keep it summed so bursts are visible.
 AGGREGATE_BY_METRIC["incident_frequency"] = "sum"
