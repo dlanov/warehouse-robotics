@@ -339,11 +339,13 @@ class FulfillmentPipeline:
         res = self.twin.cancel_customer_order(coid)
         now = self.twin.now()
         released = self.reservations.release_order(coid, timestamp=now, reason=reason)
+        # A retry opens a new cancellation, which needs its own event ids or the bus drops it.
+        attempt = f":{res['retry_count']}" if res["retry_count"] else ""
         if released:
             self.events.emit(
                 "InventoryReleased",
                 timestamp=now,
-                event_id=f"{coid}:released_cancel",
+                event_id=f"{coid}:released_cancel{attempt}",
                 order_id=coid,
                 payload={"count": len(released), "reason": reason},
             )
@@ -352,7 +354,7 @@ class FulfillmentPipeline:
             self.events.emit(
                 "OrderCancelled",
                 timestamp=now,
-                event_id=f"{coid}:cancelled",
+                event_id=f"{coid}:cancelled{attempt}",
                 order_id=coid,
                 payload={"reason": reason},
             )

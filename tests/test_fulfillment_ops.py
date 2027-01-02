@@ -493,11 +493,35 @@ class FulfillmentScenariosAndApiTests(unittest.TestCase):
             self.assertEqual(code, 200)
             self.assertEqual(len(evts["events"]), 1)
             self.assertEqual(evts["stats"]["by_type"].get("OrderCancelled", 0), 1)
+            self.assertEqual(evts["stats"]["by_type"].get("InventoryReleased", 0), 1)
             self.assertEqual(evts["stats"]["duplicates_ignored"], 0)
         finally:
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
+
+    def test_cancel_after_retry_records_the_second_cancellation(self) -> None:
+        service, _sim, twin = build_fulfillment_stack(robot_count=1)
+        service.coordinator.pause_robot("amr_01")
+        fp = twin.fulfillment
+        order = fp.create_order(
+            {"customer_name": "Cancel-Retry", "dropoff_node": "drop_1", "items": [{"sku": "SKU-101", "quantity": 1}]}
+        )
+        coid = order["customer_order_id"]
+        self.assertEqual(fp.reservations.reserved_for_sku("SKU-101"), 1)
+
+        self.assertEqual(fp.cancel_order(coid)["status"], "CANCELLED")
+        self.assertEqual(fp.retry_order(coid)["status"], "CREATED")
+        self.assertEqual(fp.reservations.reserved_for_sku("SKU-101"), 1)
+        self.assertEqual(fp.cancel_order(coid)["status"], "CANCELLED")
+        self.assertEqual(fp.reservations.reserved_for_sku("SKU-101"), 0)
+
+        for event_type in ("OrderCancelled", "InventoryReleased"):
+            with self.subTest(event_type=event_type):
+                events = fp.events.list_events(event_type=event_type, order_id=coid)
+                self.assertEqual(len(events), 2)
+                self.assertEqual(len({e["event_id"] for e in events}), 2)
+        self.assertEqual(fp.events.stats()["duplicates_ignored"], 0)
 
 
 if __name__ == "__main__":
