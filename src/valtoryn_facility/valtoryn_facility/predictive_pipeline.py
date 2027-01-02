@@ -41,6 +41,46 @@ ANOMALY_METRICS: tuple[str, ...] = (
     "zone_utilization_pct",
     "incident_frequency",
 )
+# Collapse rule for several samples of one metric that fall into one bucket:
+# counts and event frequencies are summed, percentages/rates/durations and
+# point-in-time snapshots are averaged, and a queue keeps the highest value
+# seen in the bucket. Every metric is listed explicitly so a new metric cannot
+# be added without choosing an aggregation method.
+AGGREGATE_BY_METRIC: dict[str, str] = {
+    # Counts are summed.
+    "incoming_orders": "sum",
+    "task_volume": "sum",
+    "inventory_demand": "sum",
+    "peak_periods": "sum",
+    "expected_fulfillment_volume": "sum",
+    # Point-in-time busy-robot snapshots are averaged so they do not scale
+    # with recorder frame density.
+    "robot_workload": "average",
+    "zone_activity": "average",
+    # Percentages/rates/durations are averaged.
+    "task_completion_time_s": "average",
+    "fleet_throughput_per_hr": "average",
+    "robot_downtime_s": "average",
+    "battery_consumption_rate": "average",
+    "charging_duration_s": "average",
+    "order_fulfillment_time_s": "average",
+    "zone_utilization_pct": "average",
+    # Event frequencies are summed so incident bursts remain visible.
+    "incident_frequency": "sum",
+    # A queue keeps the highest value seen in the bucket.
+    "task_queue_size": "max",
+}
+
+# Import-time completeness check: every declared metric must have an explicit
+# aggregation method so a new metric cannot be added without choosing one.
+_missing_agg = [
+    m for m in (*FORECAST_METRICS, *ANOMALY_METRICS) if m not in AGGREGATE_BY_METRIC
+]
+if _missing_agg:
+    raise ValueError(
+        f"metrics missing aggregation method: {_missing_agg}; "
+        f"add them to AGGREGATE_BY_METRIC"
+    )
 
 
 def load_predictive_config(path: Path | None = None) -> dict[str, Any]:
@@ -134,11 +174,19 @@ def prepare_time_series(
     clip_outliers_iqr: float | None = None,
     data_origin: str = "simulated",
     non_negative: bool = True,
+    aggregate: str | None = None,
 ) -> PreparedSeries:
     """Validate, bucket, enforce ``as_of`` cutoff, and flag gaps/outliers.
 
     Points with ``timestamp > as_of`` are excluded so future information never
     leaks into training or evaluation windows.
+
+    Samples falling in the same bucket are collapsed using ``aggregate``:
+    ``"sum"`` adds them, ``"average"`` averages them, ``"max"`` keeps the
+    largest. When ``aggregate`` is ``None``, the per-metric default from
+    ``AGGREGATE_BY_METRIC`` is used; metrics not declared there fall back to
+    ``"sum"``. Every declared metric must have an entry in
+    ``AGGREGATE_BY_METRIC`` (enforced at import time).
     """
     if not math.isfinite(bucket_seconds) or bucket_seconds <= 0.0:
         raise ValueError("bucket_seconds must be positive and finite")
@@ -146,8 +194,16 @@ def prepare_time_series(
         raise ValueError("as_of must be finite")
     if fill_missing not in ("none", "zero", "carry_forward"):
         raise ValueError(f"unsupported fill_missing mode: {fill_missing!r}")
+    if aggregate is None:
+        aggregate = AGGREGATE_BY_METRIC.get(metric, "sum")
+    if aggregate not in ("sum", "average", "max"):
+        raise ValueError(f"unsupported aggregate method: {aggregate!r}")
 
-    buckets: dict[int, float] = {}
+    # Per-bucket running aggregates: avoids retaining every raw sample in
+    # memory, so large, densely sampled histories do not exhaust process
+    # memory. Each bucket keeps running sum, count, and max; the collapse
+    # method picks the one it needs.
+    buckets: dict[int, dict[str, float | int]] = {}
     invalid_dropped = 0
     for ts_raw, val_raw in raw_points:
         ts = validate_numeric(ts_raw)
@@ -159,7 +215,12 @@ def prepare_time_series(
             # Strict anti-leakage cutoff: never consume observations after as_of.
             continue
         idx = int(math.floor(ts / bucket_seconds))
-        buckets[idx] = buckets.get(idx, 0.0) + val
+        if idx not in buckets:
+            buckets[idx] = {"sum": 0.0, "count": 0, "max": float("-inf")}
+        b = buckets[idx]
+        b["sum"] += val
+        b["count"] += 1
+        b["max"] = max(b["max"], val)
 
     if not buckets:
         return PreparedSeries(
@@ -185,7 +246,13 @@ def prepare_time_series(
     for idx in range(start_idx, end_idx + 1):
         b_ts = idx * bucket_seconds
         if idx in buckets:
-            v = buckets[idx]
+            b = buckets[idx]
+            if aggregate == "average":
+                v = b["sum"] / b["count"]
+            elif aggregate == "max":
+                v = b["max"]
+            else:
+                v = b["sum"]
             ordered.append(ObservationPoint(bucket_ts=b_ts, value=v, raw_value=v))
             last_val = v
         else:
