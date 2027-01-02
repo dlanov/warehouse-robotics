@@ -341,5 +341,52 @@ class TestV2HttpApi(unittest.TestCase):
         self.assertEqual(gen["count"], 3)
 
 
+class TestEdgeCongestion(unittest.TestCase):
+    def test_single_task_counts_one_pass_per_edge_on_route(self) -> None:
+        from collections import Counter
+        from valtoryn_facility.coordinator import OrderState
+
+        _, service, sim, twin = _build_stack(1)
+        twin.create_v2_task(pickup_node="pick_1", dropoff_node="drop_1", robot_id="amr_01")
+        order = service.coordinator.orders[0]
+        expected = Counter(service.coordinator.route_edges["amr_01"])
+        self.assertGreater(len(expected), 0)
+
+        for _ in range(400):
+            sim.step_once()
+            if order.state is OrderState.COMPLETED:
+                break
+        self.assertIs(order.state, OrderState.COMPLETED)
+        self.assertEqual(dict(twin._edge_traversals), dict(expected))
+        self.assertEqual(twin.v2_analytics()["edge_heat"], dict(expected))
+
+    def test_edge_congestion_decays_toward_zero_without_traffic(self) -> None:
+        from collections import Counter
+        from valtoryn_facility.coordinator import OrderState
+
+        _, service, sim, twin = _build_stack(1)
+        twin.create_v2_task(pickup_node="pick_1", dropoff_node="drop_1", robot_id="amr_01")
+        order = service.coordinator.orders[0]
+        expected = Counter(service.coordinator.route_edges["amr_01"])
+        for _ in range(400):
+            sim.step_once()
+            if order.state is OrderState.COMPLETED:
+                break
+        self.assertIs(order.state, OrderState.COMPLETED)
+        self.assertEqual(service.coordinator.edge_owner, {})
+
+        before = twin.edge_congestion_map()
+        self.assertGreater(max(before.values(), default=0.0), 0.0)
+
+        # Advance 2000 simulated seconds with no traffic.
+        sim.simulator.time += 2000.0
+        twin.on_tick(2000.0)
+
+        after = twin.edge_congestion_map()
+        self.assertLess(max(after.values(), default=0.0), 1e-3)
+        # Cumulative analytics pass counts remain intact.
+        self.assertEqual(dict(twin._edge_traversals), dict(expected))
+
+
 if __name__ == "__main__":
     unittest.main()

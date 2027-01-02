@@ -83,6 +83,9 @@ class ScenarioMixin(_Host):
                 self._robot_last_completed_at.clear()
                 self._robot_avoiding_until.clear()
                 self._edge_traversals.clear()
+                self._edge_congestion.clear()
+                self._edge_congestion_updated_at = None
+                self._last_mover_edge_idx.clear()
                 self._aisle_waits.clear()
                 self._collision_events.clear()
                 self._deadlock_events.clear()

@@ -16,6 +16,7 @@ from .pathfinding import (
 )
 from .twin_core import (
     BATTERY_CAPACITY_WH,
+    EDGE_CONGESTION_DECAY_S,
     ENERGY_WH_PER_M_EMPTY,
     ENERGY_WH_PER_M_LOADED,
     ENERGY_WH_PER_S_IDLE,
@@ -40,6 +41,20 @@ class TickMixin(_Host):
             t = self.now()
             elapsed = max(0.0, t - self._last_tick_time) if self._last_tick_time > 0 else dt
             self._last_tick_time = t
+
+            if self._edge_congestion_updated_at is None:
+                self._edge_congestion_updated_at = t
+            else:
+                decay_dt = max(0.0, t - self._edge_congestion_updated_at)
+                if decay_dt > 0 and self._edge_congestion:
+                    decay = math.exp(-decay_dt / EDGE_CONGESTION_DECAY_S)
+                    for eid in list(self._edge_congestion):
+                        val = self._edge_congestion[eid] * decay
+                        if val < 1e-6:
+                            del self._edge_congestion[eid]
+                        else:
+                            self._edge_congestion[eid] = val
+                self._edge_congestion_updated_at = t
 
             active_orders_by_robot: dict[str, Order] = {
                 o.robot_id: o
@@ -107,13 +122,31 @@ class TickMixin(_Host):
                 if delta_d > 1e-6:
                     rate = ENERGY_WH_PER_M_LOADED if carrying else ENERGY_WH_PER_M_EMPTY
                     self._energy_wh[rid] += delta_d * rate
-                    # Track edge utilization for congestion analytics
-                    if mover is not None and mover.index < len(mover.edge_ids):
-                        self._edge_traversals[mover.edge_ids[mover.index]] += 1
                 else:
                     standby_wh = elapsed * ENERGY_WH_PER_S_IDLE
                     self._energy_wh[rid] += standby_wh
                     self._idle_energy_wh[rid] += standby_wh
+
+                # Count each edge pass once when the robot enters it (including
+                # short edges completed in a single tick and the final edge).
+                if mover is not None and (mover.distance > 0.0 or mover.finished):
+                    prev_mover, counted = self._last_mover_edge_idx.get(rid, (None, 0))
+                    if prev_mover is not mover:
+                        counted = 0
+                    if mover.finished:
+                        end_idx = len(mover.edge_ids)
+                    elif mover.travelled_on_edge > 1e-9:
+                        end_idx = min(len(mover.edge_ids), mover.index + 1)
+                    else:
+                        end_idx = min(len(mover.edge_ids), mover.index)
+                    if end_idx > counted:
+                        for edge_idx in range(counted, end_idx):
+                            eid = mover.edge_ids[edge_idx]
+                            self._edge_traversals[eid] += 1
+                            self._edge_congestion[eid] = self._edge_congestion.get(eid, 0.0) + 1.0
+                        self._last_mover_edge_idx[rid] = (mover, end_idx)
+                elif mover is None and rid in self._last_mover_edge_idx:
+                    del self._last_mover_edge_idx[rid]
 
                 # Track charging energy recovered
                 prev_b = self._last_battery.get(rid, robot.battery)

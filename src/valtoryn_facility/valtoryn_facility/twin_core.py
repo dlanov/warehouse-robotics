@@ -57,6 +57,10 @@ ENERGY_WH_PER_S_IDLE = 0.08
 
 NEAR_MISS_DIST_M = 1.05
 
+# Exponential decay time constant [EST] for route-planner edge congestion weights.
+# Half-life is ~83 s; after 2000 s without traffic exp(-2000 / 120) ~= 5.8e-8.
+EDGE_CONGESTION_DECAY_S = 120.0
+
 
 class TwinEngineBase:
     """Thread-safe 3D fleet view overlay attached to ``OrderService``."""
@@ -118,6 +122,11 @@ class TwinEngineBase:
 
         # Global metrics & event feeds
         self._edge_traversals: Counter[str] = Counter()
+        # Decaying recent-pass heat for congestion_astar routing; _edge_traversals
+        # keeps cumulative integer pass counts for analytics.
+        self._edge_congestion: dict[str, float] = {}
+        self._edge_congestion_updated_at: float | None = None
+        self._last_mover_edge_idx: dict[str, tuple[Any, int]] = {}
         self._aisle_waits: Counter[str] = Counter()
         self._collision_events: deque[dict[str, Any]] = deque(maxlen=120)
         self._deadlock_events: deque[dict[str, Any]] = deque(maxlen=120)
