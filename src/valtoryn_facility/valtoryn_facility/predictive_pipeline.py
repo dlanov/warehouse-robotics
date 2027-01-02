@@ -27,7 +27,6 @@ FORECAST_METRICS: tuple[str, ...] = (
     "inventory_demand",
     "peak_periods",
     "expected_fulfillment_volume",
-    "incident_frequency",
 )
 ANOMALY_METRICS: tuple[str, ...] = (
     "task_completion_time_s",
@@ -40,6 +39,7 @@ ANOMALY_METRICS: tuple[str, ...] = (
     "zone_utilization_pct",
     "robot_workload",
     "zone_activity",
+    "incident_frequency",
 )
 # Collapse rule for several samples of one metric that fall into one bucket:
 # counts and event frequencies are summed, percentages/rates/durations and
@@ -51,6 +51,9 @@ AGGREGATE_BY_METRIC: dict[str, str] = {
     **{metric: "average" for metric in ANOMALY_METRICS},
 }
 AGGREGATE_BY_METRIC["task_queue_size"] = "max"
+# incident_frequency emits 1.0 per incident and is anomaly-detected
+# (it lives in ANOMALY_METRICS); keep it summed so bursts are visible.
+AGGREGATE_BY_METRIC["incident_frequency"] = "sum"
 
 
 def load_predictive_config(path: Path | None = None) -> dict[str, Any]:

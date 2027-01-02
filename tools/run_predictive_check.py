@@ -85,7 +85,7 @@ def run_predictive_smoke() -> dict[str, Any]:
     sparse_fc = generate_forecast(sparse, "short_term", cfg, created_at=200.0)
 
     checks = {
-        "forecasts_generated": len(fcs) == 6 and fcs["task_volume"]["insufficient_data"] is False,
+        "forecasts_generated": len(fcs) == 5 and fcs["task_volume"]["insufficient_data"] is False,
         "no_future_leakage": len(leak_series.points) == 2 and all(p.value < 100.0 for p in leak_series.points),
         "zero_safe_mape_omitted": zero_eval["mape_pct"] is None and zero_eval["smape_pct"] is not None,
         "insufficient_data_flagged": sparse_fc["insufficient_data"] is True,
