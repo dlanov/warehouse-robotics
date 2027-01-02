@@ -276,7 +276,12 @@ class LifecycleSupervisor:
             raise ValueError(f"Tier must be >= 1, got {tier}")
         if name in self.nodes:
             raise ValueError(f"Node '{name}' is already registered")
-        node = ManagedNode(name=name, tier=tier, is_critical=is_critical, last_heartbeat=time.time())
+        node = ManagedNode(
+            name=name,
+            tier=tier,
+            is_critical=is_critical,
+            last_heartbeat=time.monotonic(),
+        )
         self.nodes[name] = node
         return node
 
@@ -291,7 +296,7 @@ class LifecycleSupervisor:
         if success:
             node.state = LifecycleState.INACTIVE
             node.error_message = ""
-            node.last_heartbeat = time.time()
+            node.last_heartbeat = time.monotonic()
             return True
         else:
             node.state = LifecycleState.ERROR
@@ -309,7 +314,7 @@ class LifecycleSupervisor:
         if success:
             node.state = LifecycleState.ACTIVE
             node.error_message = ""
-            node.last_heartbeat = time.time()
+            node.last_heartbeat = time.monotonic()
             return True
         else:
             node.state = LifecycleState.ERROR
@@ -327,7 +332,7 @@ class LifecycleSupervisor:
         if success:
             node.state = LifecycleState.INACTIVE
             node.error_message = ""
-            node.last_heartbeat = time.time()
+            node.last_heartbeat = time.monotonic()
             return True
         else:
             node.state = LifecycleState.ERROR
@@ -350,7 +355,7 @@ class LifecycleSupervisor:
         if success:
             node.state = LifecycleState.FINALIZED
             node.error_message = ""
-            node.last_heartbeat = time.time()
+            node.last_heartbeat = time.monotonic()
             return True
         else:
             node.state = LifecycleState.ERROR
@@ -427,7 +432,7 @@ class LifecycleSupervisor:
     def update_heartbeat(self, name: str) -> None:
         if name not in self.nodes:
             raise KeyError(f"Unknown node '{name}'")
-        self.nodes[name].last_heartbeat = time.time()
+        self.nodes[name].last_heartbeat = time.monotonic()
 
     def query_actual_states(self, timeout_sec: float = 3.0) -> Dict[str, LifecycleState]:
         """Queries actual node states from the ROS lifecycle services."""
@@ -440,10 +445,27 @@ class LifecycleSupervisor:
                 results[name] = LifecycleState.UNKNOWN
         return results
 
+    def refresh_states(self, timeout_sec: float = 1.0) -> Dict[str, LifecycleState]:
+        """Sync cached node states against actual lifecycle service states."""
+        actual = self.query_actual_states(timeout_sec=timeout_sec)
+        now = time.monotonic()
+        for name, state in actual.items():
+            node = self.nodes[name]
+            if state is LifecycleState.UNKNOWN:
+                node.error_message = "state_query_failed_or_timed_out"
+                if node.is_critical and node.state is LifecycleState.ACTIVE:
+                    node.state = LifecycleState.ERROR
+                continue
+            node.state = state
+            node.last_heartbeat = now
+            if state is not LifecycleState.ERROR:
+                node.error_message = ""
+        return actual
+
     def get_diagnostics(self, heartbeat_timeout: float = 5.0) -> List[DiagnosticStatusReport]:
         """Generates structured diagnostics for all subsystems."""
         reports = []
-        now = time.time()
+        now = time.monotonic()
         any_error = False
 
         for name, node in sorted(self.nodes.items(), key=lambda item: item[1].tier):
@@ -537,6 +559,7 @@ if HAS_RCLPY:
             )
 
         def _on_timer(self) -> None:
+            self.supervisor.refresh_states(timeout_sec=min(self.heartbeat_timeout, 1.0))
             reports = self.supervisor.get_diagnostics(heartbeat_timeout=self.heartbeat_timeout)
             diag_array = DiagnosticArray()
             diag_array.header.stamp = self.get_clock().now().to_msg()

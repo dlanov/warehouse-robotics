@@ -37,6 +37,7 @@ class DriveConfig:
     vendor_id: int = 0x00000001  # 'VALT' placeholder
     product_code: int = 0x00000001
     position: float = 0.0  # initial joint position, rad
+    strict_transitions: bool = False  # enforce CiA 402-1 transition table when True
 
 
 class VirtualCiA402Drive:
@@ -52,6 +53,7 @@ class VirtualCiA402Drive:
         self._fault = False
         self._controlword = 0
         self._prev_fault_reset = False
+        self.rejected_transitions = 0
         self._target_velocity = 0.0  # rad/s
         self._velocity = 0.0  # rad/s actual
         self._position = config.position  # rad
@@ -348,11 +350,34 @@ class VirtualCiA402Drive:
     def _apply_controlword(self, cw: int) -> None:
         fault_reset = bool(cw & 0x0080) and not self._prev_fault_reset
         self._prev_fault_reset = bool(cw & 0x0080)
+        if self.state is CiA402State.FAULT_REACTION_ACTIVE:
+            self._target_velocity = 0.0
+            self.rejected_transitions += 1
+            return
         if self._fault:
             if fault_reset:
                 self._fault = False
                 self.error_code = 0
                 self.state = CiA402State.SWITCH_ON_DISABLED
+                self._refresh_statusword_object()
+                self.bus.send(co.emcy_reset_frame(self.node_id))
+            else:
+                self.rejected_transitions += 1
+            return
+        if self.cfg.strict_transitions:
+            next_state = co.evaluate_controlword_transition(
+                self.state, cw, fault_reset_edge=fault_reset
+            )
+            if next_state is None:
+                self.rejected_transitions += 1
+                return
+            self.state = next_state
+            if next_state in (
+                CiA402State.SWITCH_ON_DISABLED,
+                CiA402State.READY_TO_SWITCH_ON,
+                CiA402State.QUICK_STOP_ACTIVE,
+            ):
+                self._target_velocity = 0.0
             return
         # Permissive CiA 402 transition table: the canonical sequence is
         # shutdown -> switch on -> enable operation, but intermediate
@@ -381,18 +406,23 @@ class VirtualCiA402Drive:
         self._target_velocity = max(-vmax, min(vmax, velocity))
 
     # -- fault injection ---------------------------------------------------------
-    def inject_fault(self, error_code: int = 0x7500) -> None:
-        """Force the drive into FAULT and emit an EMCY frame."""
+    def inject_fault(self, error_code: int = 0x7500, *, via_reaction: bool = False) -> None:
+        """Force the drive into FAULT (or FAULT_REACTION_ACTIVE) and emit an EMCY frame."""
         self._fault = True
         self.error_code = error_code
-        self.state = CiA402State.FAULT
+        self.state = CiA402State.FAULT_REACTION_ACTIVE if via_reaction else CiA402State.FAULT
         self._target_velocity = 0.0
         self._refresh_statusword_object()
-        # CiA 301 EMCY payload is 8 bytes: [u16 error_code][u8 error_reg][5 mfr bytes].
-        emcy = struct.pack(
-            "<HBBBBB", error_code & 0xFFFF, 0x01, self.node_id & 0xFF, 0, 0, 0
-        ) + b"\x00"
-        self.bus.send(CanFrame(co.EMCY_BASE + self.node_id, emcy))
+        self.bus.send(
+            CanFrame(co.EMCY_BASE + self.node_id, co.encode_emcy(error_code, 0x01, self.node_id))
+        )
+
+    def complete_fault_reaction(self) -> None:
+        """Transition from FAULT_REACTION_ACTIVE to latched FAULT."""
+        if self.state is CiA402State.FAULT_REACTION_ACTIVE:
+            self.state = CiA402State.FAULT
+            self._target_velocity = 0.0
+            self._refresh_statusword_object()
 
     # -- cyclic update -----------------------------------------------------------
     def tick(self, dt: float | None = None) -> None:

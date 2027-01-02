@@ -151,6 +151,10 @@ check "Simulated HAL hardware-in-the-loop check" \
   python tools/run_hal_hil_check.py --out "$out/hal_hil_report.json"
 check "Tiered HIL suite (offline + virtual drive daemon)" \
   python tools/run_hil_suite.py --tier offline,virtual_drive --out "$out/hil_suite_report.json"
+check "Structured acceptance checks (virtual only; physical marked blocked)" \
+  python tools/run_acceptance_checks.py --mode virtual --out "$out/acceptance_report.json"
+check "Hardware readiness benchmark (smoke, virtual CAN/software only)" \
+  python tools/benchmark_hardware_readiness.py --samples 20 --out "$out/hw_readiness_bench.json"
 check "URDF generation smoke test" \
   python tools/gen_urdf.py config/robots/ref-amr-diff-v1.yaml --backend mock --out "$out/ref-amr.urdf"
 check "Launch/params generation smoke test" \

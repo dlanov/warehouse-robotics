@@ -29,6 +29,26 @@ class FaultCategory(str, Enum):
     ROBOT_STUCK = "ROBOT_STUCK"
     UNEXPECTED_STATE_TRANSITION = "UNEXPECTED_STATE_TRANSITION"
     COORDINATOR_FAILURE = "COORDINATOR_FAILURE"
+    MOTOR_CONTROLLER_DISCONNECT = "MOTOR_CONTROLLER_DISCONNECT"
+    CAN_COMMUNICATION_FAILURE = "CAN_COMMUNICATION_FAILURE"
+    IMU_FAILURE = "IMU_FAILURE"
+    LIDAR_FAILURE = "LIDAR_FAILURE"
+    ENCODER_FAILURE = "ENCODER_FAILURE"
+    BATTERY_TELEMETRY_LOSS = "BATTERY_TELEMETRY_LOSS"
+    CONTROLLER_FAILURE = "CONTROLLER_FAILURE"
+    UNEXPECTED_SHUTDOWN = "UNEXPECTED_SHUTDOWN"
+
+
+# Safety-related hardware fault categories that must never be auto-cleared
+# without explicit operator/safety-domain authorization.
+SAFETY_CRITICAL_FAULT_CATEGORIES: frozenset[FaultCategory] = frozenset(
+    {
+        FaultCategory.MOTOR_CONTROLLER_DISCONNECT,
+        FaultCategory.CAN_COMMUNICATION_FAILURE,
+        FaultCategory.CONTROLLER_FAILURE,
+        FaultCategory.UNEXPECTED_SHUTDOWN,
+    }
+)
 
 
 class FaultSeverity(str, Enum):
@@ -151,7 +171,22 @@ class FaultDetector:
         with self._lock:
             self._debounce_counts.pop((robot_id, category), None)
 
-    def mark_recovered(self, robot_id: str, category: FaultCategory, now: float) -> DetectedFault | None:
+    def mark_recovered(
+        self,
+        robot_id: str,
+        category: FaultCategory,
+        now: float,
+        *,
+        authorized: bool = False,
+    ) -> DetectedFault | None:
+        """Clear an active fault. Safety-critical faults require ``authorized=True``."""
+        if category in SAFETY_CRITICAL_FAULT_CATEGORIES and not authorized:
+            logger.warning(
+                "refusing_auto_clear_safety_fault robot=%s category=%s",
+                robot_id,
+                category.value,
+            )
+            return None
         with self._lock:
             fault = self._active.pop((robot_id, category), None)
             if fault is None:
