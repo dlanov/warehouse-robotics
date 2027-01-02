@@ -2,10 +2,14 @@
 """Digital Twin Snapshots, Historical Playback & State Restoration.
 
 Records compact historical frames for live replay scrubbing and supports saving
-and restoring named simulation snapshots: robot positions and battery levels, the
-open (pending or in-progress) orders as new pending tasks, obstacles, shelf layout,
-routing algorithm, and the simulation clock. Inventory is not part of a snapshot:
-restoring one resets stock tracking to the catalog defaults.
+and restoring named simulation snapshots: robot positions, battery levels,
+global and per-robot emergency stops, pauses, maintenance flags, the open
+(pending or in-progress) orders as new pending tasks, obstacles, shelf layout,
+routing algorithm, and the simulation clock. State outside a snapshot (customer
+orders, inventory, fulfillment pipeline, robot health details and service
+history, holds/offline flags, active routes/charging, replay frames, telemetry
+and event history, and platform/intelligence state) is reset and listed in
+``not_restored``.
 """
 from __future__ import annotations
 

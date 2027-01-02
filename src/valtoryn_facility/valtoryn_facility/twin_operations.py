@@ -21,18 +21,43 @@ else:  # at run time the mixin has no base: the class it is mixed into supplies 
     _Host = object
 
 
+SNAPSHOT_OMITTED_STATE: tuple[str, ...] = (
+    "customer_orders",
+    "inventory",
+    "fulfillment_pipeline",
+    "robot_health_metrics_and_service_history",
+    "robot_holds_and_offline",
+    "active_routes_and_charging_state",
+    "replay_frames",
+    "telemetry_and_event_history",
+    "platform_and_intelligence_state",
+)
+
+
 class OperationsMixin(_Host):
     """Snapshots, maintenance and optimization, mixed into ``TwinEngine``."""
 
     def save_snapshot(self, name: str = "") -> dict[str, Any]:
         with self._lock:
             coord: FleetCoordinator = self.service.coordinator
+            # A robot that waits for an obstacle was not stopped by a person. After the
+            # restore it starts its task again, and the simulator holds it there if needed.
+            sim = self.service._sim_controller
+            waiting = sim._obstacle_paused if sim is not None else set()
             payload = {
                 "sim_time": self.now(),
                 "algorithm": self.algorithm,
                 "active_scenario": self.active_scenario,
                 "auto_assign": self.auto_assign,
                 "global_estop": self.global_estop,
+                "estop_reason": self.estop_reason,
+                "robot_estops": sorted(self.robot_estops),
+                "paused_robots": sorted(coord.paused - waiting),
+                "maintenance_robots": sorted(
+                    rid for rid in coord.robots if self.maintenance.is_in_maintenance(rid)
+                ),
+                "paused_before_estop": sorted(self._paused_before_estop),
+                "paused_before_maintenance": sorted(self._paused_before_maintenance),
                 "warehouse_dims": dict(self.warehouse_dims),
                 "custom_shelves": list(self.custom_shelves),
                 "robots": [
@@ -83,6 +108,28 @@ class OperationsMixin(_Host):
                         self.add_obstacle(obs)
                 if self.service._sim_controller is not None:
                     self.service._sim_controller.simulator.time = float(p.get("sim_time", 0.0))
+                # Restore robot standstill states before recreating orders so stopped,
+                # paused, or maintenance robots cannot be dispatched during restore.
+                for rid in p.get("paused_robots", ()):
+                    if rid in coord.robots:
+                        coord.paused.add(rid)
+                for rid in p.get("maintenance_robots", ()):
+                    if rid in coord.robots:
+                        self.maintenance.start_maintenance(rid, self.now())
+                        coord.paused.add(rid)
+                        coord.robots[rid].available = False
+                for rid in p.get("robot_estops", ()):
+                    if rid in coord.robots:
+                        self.robot_estops.add(rid)
+                        coord.paused.add(rid)
+                for rid in p.get("paused_before_estop", ()):
+                    if rid in coord.robots:
+                        self._paused_before_estop.add(rid)
+                for rid in p.get("paused_before_maintenance", ()):
+                    if rid in coord.robots:
+                        self._paused_before_maintenance.add(rid)
+                if p.get("global_estop"):
+                    self.trigger_estop(str(p.get("estop_reason") or "Restored from snapshot"))
         for o in p.get("orders", []):
             saved = o.get("sku") or ""
             known = saved in self.inventory.items
@@ -98,10 +145,12 @@ class OperationsMixin(_Host):
                     # The reset removed this item. The task keeps its name, because a task without
                     # one takes the stock of the item at its pickup place.
                     self._order_sku[order["order_id"]] = saved
-        if p.get("global_estop"):
-            self.trigger_estop("Restored from snapshot")
         self._log("snapshot", f"Restored snapshot '{snap.name}'")
-        return {"restored": snap.meta(), "state": self.v2_state()}
+        return {
+            "restored": snap.meta(),
+            "not_restored": list(SNAPSHOT_OMITTED_STATE),
+            "state": self.v2_state(),
+        }
 
     def maintenance_snapshot(self) -> dict[str, Any]:
         return self.maintenance.snapshot(sorted(self.service.coordinator.robots))
