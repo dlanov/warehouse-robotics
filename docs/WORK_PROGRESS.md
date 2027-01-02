@@ -4,6 +4,11 @@ Newest first. Each entry says what changed and links the pull request; results a
 [IMPLEMENTATION_STATUS.md](engineering/IMPLEMENTATION_STATUS.md), which is the source of truth for what is true now.
 Everything before 12 December 2026 is in the [archived log](archive/WORK_PROGRESS_2026_11_12.md).
 
+## 2027-01-02: contributor changes
+
+- the-singh-sahaab added 16 tests for the reference fleet simulation, `tools/run_fleet_sim.py` ([#656](https://github.com/valtoryn/warehouse-robotics/pull/656)). The tool is unchanged. Checked with two deliberate errors in the tool; the tests found both.
+- During the reviews two more defects were found and filed: a second cancellation after a retry is not recorded ([#657](https://github.com/valtoryn/warehouse-robotics/issues/657)), and an order shows the old packing station after its job moved ([#660](https://github.com/valtoryn/warehouse-robotics/issues/660)).
+
 ## 2027-01-01: audit of the whole repository, and a shorter way in for contributors
 
 - The repository was checked again in software: API, simulation, restart, web pages, C++ code, workflows and documents. The method, the results and what was not checked are in the [audit](engineering/QA_AUDIT_2027-01-01.md).
