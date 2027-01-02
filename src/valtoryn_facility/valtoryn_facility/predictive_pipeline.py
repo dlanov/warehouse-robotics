@@ -71,6 +71,17 @@ AGGREGATE_BY_METRIC: dict[str, str] = {
     "task_queue_size": "max",
 }
 
+# Import-time completeness check: every declared metric must have an explicit
+# aggregation method so a new metric cannot be added without choosing one.
+_missing_agg = [
+    m for m in (*FORECAST_METRICS, *ANOMALY_METRICS) if m not in AGGREGATE_BY_METRIC
+]
+if _missing_agg:
+    raise ValueError(
+        f"metrics missing aggregation method: {_missing_agg}; "
+        f"add them to AGGREGATE_BY_METRIC"
+    )
+
 
 def load_predictive_config(path: Path | None = None) -> dict[str, Any]:
     """Load predictive configuration YAML with minimal structural validation."""
@@ -173,8 +184,9 @@ def prepare_time_series(
     Samples falling in the same bucket are collapsed using ``aggregate``:
     ``"sum"`` adds them, ``"average"`` averages them, ``"max"`` keeps the
     largest. When ``aggregate`` is ``None``, the per-metric default from
-    ``AGGREGATE_BY_METRIC`` is used; metrics not declared there raise
-    ``ValueError`` so a new metric cannot be added without choosing a method.
+    ``AGGREGATE_BY_METRIC`` is used; metrics not declared there fall back to
+    ``"sum"``. Every declared metric must have an entry in
+    ``AGGREGATE_BY_METRIC`` (enforced at import time).
     """
     if not math.isfinite(bucket_seconds) or bucket_seconds <= 0.0:
         raise ValueError("bucket_seconds must be positive and finite")
@@ -183,12 +195,7 @@ def prepare_time_series(
     if fill_missing not in ("none", "zero", "carry_forward"):
         raise ValueError(f"unsupported fill_missing mode: {fill_missing!r}")
     if aggregate is None:
-        if metric not in AGGREGATE_BY_METRIC:
-            raise ValueError(
-                f"no aggregation method declared for metric {metric!r}; "
-                f"add it to AGGREGATE_BY_METRIC"
-            )
-        aggregate = AGGREGATE_BY_METRIC[metric]
+        aggregate = AGGREGATE_BY_METRIC.get(metric, "sum")
     if aggregate not in ("sum", "average", "max"):
         raise ValueError(f"unsupported aggregate method: {aggregate!r}")
 
