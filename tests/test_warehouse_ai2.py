@@ -387,6 +387,18 @@ class TestEdgeCongestion(unittest.TestCase):
         # Cumulative analytics pass counts remain intact.
         self.assertEqual(dict(twin._edge_traversals), dict(expected))
 
+    def test_remove_robot_clears_last_mover_edge_index(self) -> None:
+        _, _service, sim, twin = _build_stack(2)
+        twin.create_v2_task(pickup_node="pick_1", dropoff_node="drop_1", robot_id="amr_01")
+        for _ in range(10):
+            sim.step_once()
+            if "amr_01" in twin._last_mover_edge_idx:
+                break
+        self.assertIn("amr_01", twin._last_mover_edge_idx)
+
+        twin.remove_v2_robot("amr_01")
+        self.assertNotIn("amr_01", twin._last_mover_edge_idx)
+
 
 if __name__ == "__main__":
     unittest.main()
